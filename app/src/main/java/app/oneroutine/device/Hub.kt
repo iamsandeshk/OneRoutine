@@ -7,6 +7,7 @@ import android.content.Intent
 import android.os.Handler
 import android.os.Looper
 import android.util.Log
+import android.widget.Toast
 import app.oneroutine.core.*
 import java.time.ZonedDateTime
 import java.util.concurrent.CopyOnWriteArraySet
@@ -28,21 +29,35 @@ object Hub {
     /** Called on the main thread whenever routines may have changed. */
     val listeners = CopyOnWriteArraySet<() -> Unit>()
 
-    fun send(c: Context, signal: Signal = Signal.Update(), edit: (Store.() -> Unit)? = null, done: (Throwable?) -> Unit = {}) {
+    fun send(c: Context, signal: Signal = Signal.Update, edit: (Store.() -> Unit)? = null, done: (Throwable?) -> Unit = {}) {
         val app = c.applicationContext
         worker.execute {
+            var problem: String? = null
             val error = runCatching {
                 val store = Store(app)
                 edit?.invoke(store)
-                val reading = Engine(store, Device(app, store)).handle(signal)
+                val engine = Engine(store, Device(app, store))
+                val reading = engine.handle(signal)
+                problem = engine.problems.firstOrNull()
                 schedule(app, store, reading.nextEventChange)
                 QuickWidget.refresh(app)
             }.onFailure { Log.e("OneRoutine", "Could not handle $signal", it) }.exceptionOrNull()
             main.post {
                 Monitor.sync(app)
                 listeners.forEach { it() }
+                // Someone who just tapped Start is looking at the phone, so say what didn't work.
+                if (signal is Signal.Run) problem?.let { Toast.makeText(app, it, Toast.LENGTH_LONG).show() }
                 done(error)
             }
+        }
+    }
+
+    /** Works out what [r] would do right now, without doing it. */
+    fun preview(c: Context, r: Routine, done: (List<String>) -> Unit) {
+        val app = c.applicationContext
+        worker.execute {
+            val lines = runCatching { Store(app).let { Engine(it, Device(app, it)).preview(r) } }.getOrElse { listOf("Couldn't check this routine") }
+            main.post { done(lines) }
         }
     }
 

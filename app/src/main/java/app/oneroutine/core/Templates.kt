@@ -28,7 +28,7 @@ val Templates: List<Pair<String, List<Routine>>> = listOf(
         Routine(name = "Flip to focus", icon = "focus", conditions = listOf(Condition(Kind.FACE_DOWN)), actions = listOf(Action(Act.DND))),
         Routine(name = "Class time", icon = "book", conditions = listOf(Condition(Kind.WINDOW, "09:00-15:00"), Condition(Kind.DAYS)),
             actions = listOf(Action(Act.SOUND_MODE, "silent"))),
-        Routine(name = "Study mode", icon = "book", conditions = listOf(Condition(Kind.MODE, "Study")),
+        Routine(name = "Study tag", icon = "book", conditions = listOf(Condition(Kind.NFC)),
             actions = listOf(Action(Act.DND), Action(Act.TIMER, "25")))
     ),
     "Entertainment and travel" to listOf(

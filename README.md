@@ -13,7 +13,6 @@ does (**Then**), and OneRoutine puts your settings back when it ends. No account
 | Connections | A chosen Bluetooth device, Bluetooth on, headphones, Wi-Fi, mobile data, internet, roaming, airplane mode |
 | Phone | Screen on, unlocked, face down, dark mode, sound mode, low storage, restarted |
 | Apps and calls | App open, notification from an app, music playing, ringing or on a call |
-| Modes | Sleep, Work, Study, Driving, Exercise, Relax, Theatre, Gaming, Travel |
 
 | Then | |
 |---|---|
@@ -21,11 +20,11 @@ does (**Then**), and OneRoutine puts your settings back when it ends. No account
 | Display | Brightness, adaptive brightness, auto-rotate, screen timeout |
 | Apps | Open an app, run an app shortcut, open a web page, navigate, control music |
 | Reminders | Reminder, task list, read aloud, vibrate, start a timer |
-| Phone | Flashlight, ask to change Wi-Fi/mobile data or Bluetooth, note in History |
+| Phone | Flashlight, ask to change Wi-Fi/mobile data or Bluetooth |
 | Advanced (ADB) | Power saving, night light, greyscale |
 
 Conditions can be combined with *all* or *any*, and most can be reversed ("not charging"). Routines can also have closing
-actions, a once-a-day limit and a waiting time, and can be started from the app, a widget, the quick panel or a Home screen shortcut.
+actions, a once-a-day limit and a waiting time, and can be started from the app, a widget, the quick panel or a Home screen shortcut. View them as a list or a grid, and search by name, condition or action.
 
 ## Limits set by Android
 
@@ -57,3 +56,4 @@ Every pull request also builds an APK, attached to the workflow run as `OneRouti
 - `core` decides what runs and what gets put back. Plain Kotlin with no Android, covered by `CoreTest`.
 - `device` reads and changes the phone. `Hub` is the only way in; `Monitor` watches for changes.
 - `ui` is the screens, built from SESL widgets. The bottom tab is SESL 9's floating main tab.
+- Text uses Samsung's system font (One UI Sans) on Samsung phones. It isn't licensed for bundling, so other phones use their own system font.

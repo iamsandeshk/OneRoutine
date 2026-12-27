@@ -15,8 +15,6 @@ class CoreTest {
         override var state = EngineState()
             set(v) { field = Codec.state(Codec.encode(v)) } // every save survives a round trip
         override var automatic = true
-        val log = mutableListOf<Entry>()
-        override fun log(entry: Entry) { log += entry }
     }
 
     private class Fake(var reading: Reading) : Phone {
@@ -33,7 +31,7 @@ class CoreTest {
 
     private val db = Memory()
     private val phone = Fake(Reading(at(12, 0), battery = 50, charging = false))
-    private fun send(s: Signal = Signal.Update()) = Engine(db, phone).handle(s)
+    private fun send(s: Signal = Signal.Update) = Engine(db, phone).handle(s)
     private fun routine(vararg c: Condition, actions: List<Action> = listOf(Action(Act.BRIGHTNESS, "20"))) =
         Routine(name = "R", conditions = c.toList(), actions = actions).also { db.routines = db.routines + it }
 
@@ -98,11 +96,11 @@ class CoreTest {
 
     @Test fun nfcRunsForDurationAndCanRepeat() {
         val r = routine(Condition(Kind.NFC, "tag"))
-        send(Signal.Event(Happening(Kind.NFC, "other"), "NFC")); assertTrue(db.state.frames.isEmpty())
-        send(Signal.Event(Happening(Kind.NFC, "tag"), "NFC")); assertTrue(r.id in db.state.frames)
+        send(Signal.Event(Happening(Kind.NFC, "other"))); assertTrue(db.state.frames.isEmpty())
+        send(Signal.Event(Happening(Kind.NFC, "tag"))); assertTrue(r.id in db.state.frames)
         send(); assertTrue("event routines do not end because the event is over", r.id in db.state.frames)
         phone.reading = phone.reading.copy(at = at(13, 0)); send(); assertEquals(200, phone.settings["brightness"])
-        send(Signal.Event(Happening(Kind.NFC, "tag"), "NFC")); assertEquals(20, phone.settings["brightness"])
+        send(Signal.Event(Happening(Kind.NFC, "tag"))); assertEquals(20, phone.settings["brightness"])
     }
 
     @Test fun exactTimeRunsEveryDay() {
@@ -142,8 +140,9 @@ class CoreTest {
     }
 
     @Test fun previewChangesNothing() {
-        val r = routine(Condition(Kind.CHARGING)); send(Signal.Preview(r.id))
-        assertEquals(200, phone.settings["brightness"]); assertEquals(1, db.log.size); assertTrue(db.state.frames.isEmpty())
+        val r = routine(Condition(Kind.CHARGING))
+        assertEquals(listOf("If Charging: not true now", "Then Brightness 20%: ready"), Engine(db, phone).preview(r))
+        assertEquals(200, phone.settings["brightness"]); assertTrue(db.state.frames.isEmpty())
     }
 
     @Test fun exportRoundTripAndImportSafety() {
@@ -154,6 +153,20 @@ class CoreTest {
         assertEquals(r.conditions, back.conditions); assertEquals(r.endActions, back.endActions)
         assertThrows(IllegalArgumentException::class.java) { Codec.import("{}") }
         assertThrows(IllegalArgumentException::class.java) { Codec.import(Codec.export(listOf(r.copy(name = "")))) }
+    }
+
+    @Test fun routinesFromVersion1StillLoad() {
+        fun load(kind: String, act: String) = Codec.routines("""[{"id":"1","name":"Old","enabled":true,"if":[{"kind":"CHARGING"},{"kind":"$kind","value":"Work"}],"then":[{"act":"VIBRATE"},{"act":"$act"}]}]""").single()
+        val old = load("MODE", "NOTE")
+        assertEquals(listOf(Kind.CHARGING), old.conditions.map { it.kind }); assertEquals(listOf(Act.VIBRATE), old.actions.map { it.act })
+        assertFalse("losing a condition must not make it start more often", old.enabled)
+        assertTrue(load("SCREEN", "NOTE").enabled)
+    }
+
+    @Test fun failedActionsAreReported() {
+        val r = routine(); phone.refuse = true
+        val e = Engine(db, phone); e.handle(Signal.Run(r.id))
+        assertEquals(1, e.problems.size); assertTrue(e.problems[0], e.problems[0].startsWith("Brightness 20%: "))
     }
 
     @Test fun templatesNeedOnlyPersonalDetails() {

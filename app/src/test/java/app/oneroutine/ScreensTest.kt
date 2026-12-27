@@ -8,6 +8,8 @@ import android.view.View
 import android.view.ViewGroup
 import android.widget.TextView
 import androidx.appcompat.app.AppCompatActivity
+import androidx.appcompat.widget.SearchView
+import androidx.appcompat.widget.Toolbar
 import app.oneroutine.core.*
 import app.oneroutine.device.Store
 import app.oneroutine.ui.*
@@ -52,7 +54,7 @@ class ScreensTest {
         System.getenv("SCREENSHOTS")?.let { folder ->
             val v = a.window.decorView
             val b = Bitmap.createBitmap(v.width, v.height, Bitmap.Config.ARGB_8888)
-            v.draw(Canvas(b))
+            repeat(2) { v.draw(Canvas(b)) } // SESL sizes the selected tab's highlight during the first draw.
             File(folder).mkdirs()
             File(folder, "$name.png").outputStream().use { b.compress(Bitmap.CompressFormat.PNG, 100, it) }
         }
@@ -69,13 +71,31 @@ class ScreensTest {
         val tabs = a.findViewById<TabLayout>(R.id.tabs)
         assertEquals(TabLayout.SESL_MODE_MAIN, tabs.tabMode)
         assertTrue("Sleep routine" in texts(a.findViewById(R.id.content)))
-        for ((i, expected) in listOf(1 to "Driving", 2 to "Flip to focus", 0 to "Low battery")) {
+        for ((i, expected) in listOf(1 to "Flip to focus", 0 to "Low battery")) {
             tabs.getTabAt(i)!!.select()
             assertTrue(expected in texts(a.findViewById(R.id.content)))
         }
     }
-    @Test fun modes() = open(MainActivity::class.java, "modes") { it.findViewById<TabLayout>(R.id.tabs).getTabAt(1)!!.select() }
-    @Test fun discover() = open(MainActivity::class.java, "discover") { it.findViewById<TabLayout>(R.id.tabs).getTabAt(2)!!.select() }
+    @Test fun grid() = open(MainActivity::class.java, "grid") { a ->
+        val menu = a.findViewById<Toolbar>(R.id.toolbar).menu
+        assertTrue(menu.performIdentifierAction(R.id.view, 0))
+        assertTrue(Store(context).grid)
+        assertTrue("Office routine" in texts(a.findViewById(R.id.content)))
+    }
+    @Test fun search() = open(MainActivity::class.java, "search") { a ->
+        val item = a.findViewById<Toolbar>(R.id.toolbar).menu.findItem(R.id.search)
+        fun shown() = texts(a.findViewById(R.id.content))
+        item.expandActionView()
+        assertFalse(a.findViewById<Toolbar>(R.id.toolbar).menu.findItem(R.id.settings).isVisible)
+        (item.actionView as SearchView).setQuery("zzz", false); assertEquals(listOf("Nothing matches \"zzz\""), shown())
+        (item.actionView as SearchView).setQuery("bright bat", false)
+        assertTrue("Low battery" in shown()); assertFalse("Sleep routine" in shown())
+    }
+    @Test @Config(qualifiers = "w320dp-h640dp-xhdpi", fontScale = 1.5f) fun addButtonClearsTabsOnSmallScreens() = open(MainActivity::class.java, "small") { a ->
+        val tabs = a.findViewById<View>(R.id.tabs); val add = a.findViewById<View>(R.id.add)
+        assertTrue("${tabs.right + tabs.translationX} ${add.left}", tabs.right + tabs.translationX <= add.left && tabs.left + tabs.translationX >= 0)
+    }
+    @Test fun discover() = open(MainActivity::class.java, "discover") { it.findViewById<TabLayout>(R.id.tabs).getTabAt(1)!!.select() }
     @Test @Config(qualifiers = "+night") fun dark() = open(MainActivity::class.java, "routines-dark")
     @Test fun editor() {
         val i = Intent(context, EditorActivity::class.java).putExtra(EditorActivity.ROUTINE, Codec.encodeRoutines(listOf(Store(context).routines[2])))

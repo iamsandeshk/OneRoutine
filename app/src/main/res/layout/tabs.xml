@@ -1,4 +1,12 @@
-<com.google.android.material.tabs.TabLayout xmlns:android="http://schemas.android.com/apk/res/android"
-    android:id="@+id/tabs" style="@style/FloatingTabs"
-    android:layout_width="wrap_content" android:layout_height="wrap_content"
-    android:layout_gravity="center_horizontal|bottom" android:layout_marginHorizontal="16dp" android:layout_marginTop="12dp" android:layout_marginBottom="12dp" />
+<merge xmlns:android="http://schemas.android.com/apk/res/android" xmlns:app="http://schemas.android.com/apk/res-auto">
+    <com.google.android.material.tabs.TabLayout
+        android:id="@+id/tabs" style="@style/FloatingTabs"
+        android:layout_width="wrap_content" android:layout_height="wrap_content"
+        android:layout_gravity="center_horizontal|bottom" android:layout_marginHorizontal="16dp" android:layout_marginTop="28dp" android:layout_marginBottom="12dp" />
+    <com.google.android.material.floatingactionbutton.FloatingActionButton
+        android:id="@+id/add" style="@style/Widget.Design.FloatingActionButton"
+        android:layout_width="wrap_content" android:layout_height="wrap_content"
+        android:layout_gravity="end|bottom" android:layout_marginEnd="20dp" android:layout_marginBottom="12dp"
+        android:contentDescription="@string/add_routine" android:src="@drawable/ic_add"
+        app:backgroundTint="@color/tabs_solid" app:fabSize="normal" app:tint="?attr/colorPrimary" />
+</merge>

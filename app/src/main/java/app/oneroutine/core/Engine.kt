@@ -5,7 +5,6 @@ interface Repo {
     var routines: List<Routine>
     var state: EngineState
     var automatic: Boolean
-    fun log(entry: Entry)
 }
 
 /** What the engine needs from the phone. */
@@ -23,12 +22,11 @@ interface Phone {
 data class Outcome(val ok: Boolean, val detail: String)
 
 sealed interface Signal {
-    data class Update(val source: String = "Phone changed") : Signal
-    data class Event(val event: Happening, val source: String) : Signal
+    data object Update : Signal
+    data class Event(val event: Happening) : Signal
     data class Run(val id: String) : Signal
     data class Stop(val id: String) : Signal
     data class Edited(val id: String) : Signal
-    data class Preview(val id: String) : Signal
     data object StopAll : Signal
 }
 
@@ -39,6 +37,8 @@ sealed interface Signal {
 class Engine(private val db: Repo, private val phone: Phone) {
     private var state = db.state
     private lateinit var reading: Reading
+    /** What went wrong while handling the last signal, in words for the person using the app. */
+    val problems = mutableListOf<String>()
     private val now get() = reading.at.toInstant().toEpochMilli()
 
     private fun save(s: EngineState) { db.state = s; state = s }
@@ -50,13 +50,12 @@ class Engine(private val db: Repo, private val phone: Phone) {
         val byId = routines.associateBy { it.id }
         reading = phone.read(routines.flatMap { it.conditions }.map { it.kind }.toSet())
         if (signal == Signal.StopAll) db.automatic = false
-        if (signal is Signal.Preview) { byId[signal.id]?.let(::preview); return reading }
 
         retryRestores()
         endFinished(byId, signal)
         startMatching(routines, signal)
         if (signal is Signal.Run) byId[signal.id]?.let {
-            if (it.id in state.frames) finish(it.id, it, "Stopped by you", true) else start(it, "Started by you", true)
+            if (it.id in state.frames) finish(it.id, it, true) else start(it, true)
         }
         save(state.copy(truth = state.truth.filterKeys(byId::containsKey), lastRun = state.lastRun.filterKeys(byId::containsKey)))
         return reading
@@ -66,13 +65,13 @@ class Engine(private val db: Repo, private val phone: Phone) {
         for (f in state.frames.values.toList()) {
             val r = byId[f.id]
             when {
-                signal == Signal.StopAll -> finish(f.id, r, "Everything stopped", false)
-                r == null -> finish(f.id, null, "Routine deleted", false)
-                signal is Signal.Edited && signal.id == f.id -> finish(f.id, r, "Routine changed", false)
-                signal is Signal.Stop && signal.id == f.id -> finish(f.id, r, "Stopped by you", true)
-                !f.manual && (!db.automatic || !r.enabled) -> finish(f.id, r, "Turned off", false)
-                f.until in 1..now -> finish(f.id, r, "Time is up", true)
-                f.until == 0L && Rules.check(r, reading, lastingOnly = true) == Truth.NO -> finish(f.id, r, "Conditions ended", true)
+                signal == Signal.StopAll -> finish(f.id, r, false)
+                r == null -> finish(f.id, null, false)
+                signal is Signal.Edited && signal.id == f.id -> finish(f.id, r, false)
+                signal is Signal.Stop && signal.id == f.id -> finish(f.id, r, true)
+                !f.manual && (!db.automatic || !r.enabled) -> finish(f.id, r, false)
+                f.until in 1..now -> finish(f.id, r, true)
+                f.until == 0L && Rules.check(r, reading, lastingOnly = true) == Truth.NO -> finish(f.id, r, true)
             }
         }
     }
@@ -90,7 +89,7 @@ class Engine(private val db: Repo, private val phone: Phone) {
             if (Rules.check(r, reading, event) == Truth.YES && before != Truth.YES && r.id !in state.frames && mayRun(r)) {
                 // Saved first, so that a crash part way through cannot run the same actions again.
                 save(state.copy(truth = truth.toMap()))
-                start(r, (signal as? Signal.Event)?.source ?: Rules.summary(r), false)
+                start(r, false)
             }
         }
         save(state.copy(truth = truth))
@@ -102,7 +101,7 @@ class Engine(private val db: Repo, private val phone: Phone) {
         return !r.oncePerDay || java.time.Instant.ofEpochMilli(last).atZone(reading.at.zone).toLocalDate() != reading.at.toLocalDate()
     }
 
-    private fun start(r: Routine, source: String, manual: Boolean) {
+    private fun start(r: Routine, manual: Boolean) {
         val lasting = !manual && Rules.check(r, reading, lastingOnly = true) == Truth.YES
         val until = when {
             lasting -> 0L
@@ -115,14 +114,14 @@ class Engine(private val db: Repo, private val phone: Phone) {
             frames = if (hasEnd || lasting) state.frames + (r.id to frame) else state.frames,
             lastRun = state.lastRun + (r.id to now)
         ))
-        db.log(Entry(r.name, now, "Started: $source", r.actions.map { run(r, it, r.restore) }))
+        r.actions.forEach { run(r, it, r.restore) }
     }
 
-    private fun run(r: Routine, a: Action, hold: Boolean): String {
+    private fun run(r: Routine, a: Action, hold: Boolean) {
         val outcome = phone.blocked(a.act)?.let { Outcome(false, it) } ?: runCatching {
             if (a.act.key == null) phone.perform(a, r.name, reading) else change(r.id, a.act.key, phone.target(a), hold)
         }.getOrElse { Outcome(false, "Android did not allow this") }
-        return (if (outcome.ok) "✓ " else "✕ ") + Rules.describe(a) + outcome.detail.let { if (it.isBlank()) "" else ". $it" }
+        if (!outcome.ok) problems += "${Rules.describe(a)}: ${outcome.detail}"
     }
 
     private fun change(id: String, key: String, value: Int, hold: Boolean): Outcome {
@@ -141,44 +140,36 @@ class Engine(private val db: Repo, private val phone: Phone) {
         return REJECTED
     }
 
-    private fun finish(id: String, r: Routine?, reason: String, runEnd: Boolean) {
+    private fun finish(id: String, r: Routine?, runEnd: Boolean) {
         save(state.copy(frames = state.frames - id))
         // Newest first: sound mode has to come back before the ringtone volume it muted.
-        val lines = state.leases.filterValues { l -> l.claims.any { it.routine == id } }.keys.reversed().map { release(it, id) }
-        val end = if (runEnd && r != null) r.endActions.map { run(r, it, false) } else emptyList()
-        db.log(Entry(r?.name ?: "Deleted routine", now, reason, lines + end))
+        state.leases.filterValues { l -> l.claims.any { it.routine == id } }.keys.reversed().forEach { release(it, id) }
+        if (runEnd) r?.endActions?.forEach { run(r, it, false) }
     }
 
-    private fun release(key: String, id: String?): String {
-        val name = Act.entries.first { it.key == key }.title
+    private fun release(key: String, id: String?) {
         val held = state.leases.getValue(key)
         val rest = held.claims.filterNot { it.routine == id }
         val current = phone.get(key)
-        if (current != null && current != held.last) {
-            lease(key, null)
-            return "$name left as you set it"
-        }
+        // Changed by hand since, so it stays as it is.
+        if (current != null && current != held.last) return lease(key, null)
         val target = rest.lastOrNull()?.value ?: held.original
         val done = current != null && (current == target || phone.set(key, target))
-        return if (done) {
-            lease(key, if (rest.isEmpty()) null else held.copy(last = target, claims = rest))
-            if (rest.isEmpty()) "$name put back" else "$name handed to another routine"
-        } else {
-            lease(key, held.copy(claims = rest))
-            "✕ $name could not be put back yet. Will try again"
-        }
+        // A setting that can't be put back yet keeps an unclaimed lease, which retryRestores picks up.
+        lease(key, if (!done) held.copy(claims = rest) else if (rest.isEmpty()) null else held.copy(last = target, claims = rest))
     }
 
     private fun retryRestores() = state.leases.filterValues { it.claims.isEmpty() }.keys.reversed().forEach { release(it, null) }
 
-    private fun preview(r: Routine) {
-        val checks = r.conditions.map {
+    /** What [r] would do if it ran now, one line per condition and action. Changes nothing. */
+    fun preview(r: Routine): List<String> {
+        val reading = phone.read(r.conditions.map { it.kind }.toSet())
+        return r.conditions.map {
             val now = if (it.kind.event) "waits for this to happen" else when (Rules.check(it, reading)) {
                 Truth.YES -> "true now"; Truth.NO -> "not true now"; Truth.UNKNOWN -> "can't tell. Check permissions"
             }
             "If ${Rules.describe(it)}: $now"
-        }
-        db.log(Entry(r.name, now, "Test only, nothing changed", checks + r.actions.map { "Then ${Rules.describe(it)}: ${phone.blocked(it.act) ?: "ready"}" }))
+        } + r.actions.map { "Then ${Rules.describe(it)}: ${phone.blocked(it.act) ?: "ready"}" }
     }
 
     private companion object { val REJECTED = Outcome(false, "Your phone did not accept this change") }

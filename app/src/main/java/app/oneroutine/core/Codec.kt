@@ -12,7 +12,8 @@ object Codec {
         LinkedHashMap<String, T>().also { m -> j?.keys()?.forEach { k -> m[k] = f(j, k) } }
 
     private fun encode(a: Action) = JSONObject().put("act", a.act.name).put("value", a.value).put("label", a.label)
-    private fun action(j: JSONObject) = Action(Act.valueOf(j.getString("act")), j.optString("value"), j.optString("label"))
+    private fun actions(a: JSONArray?) = list(a) { j -> Act.entries.find { it.name == j.getString("act") }?.let { Action(it, j.optString("value"), j.optString("label")) } }.filterNotNull()
+    private fun conditions(a: JSONArray?) = list(a) { j -> Kind.entries.find { it.name == j.getString("kind") }?.let { Condition(it, j.optString("value"), j.optString("label"), j.optBoolean("not")) } }
 
     fun encode(r: Routine): JSONObject = JSONObject().put("id", r.id).put("name", r.name).put("icon", r.icon).put("enabled", r.enabled)
         .put("all", r.matchAll)
@@ -20,13 +21,19 @@ object Codec {
         .put("then", array(r.actions, ::encode)).put("end", array(r.endActions, ::encode))
         .put("restore", r.restore).put("duration", r.duration).put("cooldown", r.cooldown).put("once", r.oncePerDay)
 
-    fun routine(j: JSONObject) = Routine(
-        id = j.getString("id"), name = j.getString("name"), icon = j.optString("icon", "bolt"), enabled = j.optBoolean("enabled"),
-        matchAll = j.optBoolean("all", true),
-        conditions = list(j.optJSONArray("if")) { Condition(Kind.valueOf(it.getString("kind")), it.optString("value"), it.optString("label"), it.optBoolean("not")) },
-        actions = list(j.optJSONArray("then"), ::action), endActions = list(j.optJSONArray("end"), ::action),
-        restore = j.optBoolean("restore", true), duration = j.optInt("duration", 60), cooldown = j.optInt("cooldown"), oncePerDay = j.optBoolean("once")
-    )
+    /**
+     * Conditions and actions this version doesn't know are left out. A routine that loses a condition is also
+     * turned off, because with one check fewer it could start when it shouldn't.
+     */
+    fun routine(j: JSONObject): Routine {
+        val conditions = conditions(j.optJSONArray("if"))
+        return Routine(
+            id = j.getString("id"), name = j.getString("name"), icon = j.optString("icon", "bolt"), enabled = j.optBoolean("enabled") && null !in conditions,
+            matchAll = j.optBoolean("all", true),
+            conditions = conditions.filterNotNull(), actions = actions(j.optJSONArray("then")), endActions = actions(j.optJSONArray("end")),
+            restore = j.optBoolean("restore", true), duration = j.optInt("duration", 60), cooldown = j.optInt("cooldown"), oncePerDay = j.optBoolean("once")
+        )
+    }
 
     fun encodeRoutines(items: List<Routine>) = array(items, ::encode).toString()
     fun routines(s: String): List<Routine> = list(JSONArray(s), ::routine)
@@ -75,11 +82,5 @@ object Codec {
                 l.getString("key") to Lease(l.getInt("original"), l.getInt("last"), list(l.optJSONArray("claims")) { Claim(it.getString("id"), it.getInt("value")) })
             }.toMap()
         )
-    }
-
-    fun encode(e: Entry): JSONObject = JSONObject().put("name", e.name).put("at", e.at).put("event", e.event).put("lines", JSONArray(e.lines))
-    fun entry(j: JSONObject): Entry {
-        val lines = j.getJSONArray("lines")
-        return Entry(j.getString("name"), j.getLong("at"), j.getString("event"), (0 until lines.length()).map { lines.getString(it) })
     }
 }

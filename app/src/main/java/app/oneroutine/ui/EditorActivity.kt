@@ -229,7 +229,6 @@ class EditorActivity : Screen() {
             Input.BLUETOOTH -> bluetooth(title, done)
             Input.PLACE -> place(value, done)
             Input.NFC -> nfc(done)
-            Input.MODE -> choose(title, Modes.map { it.name }, Modes.indexOfFirst { it.name == value }) { done(Modes[it].name, "") }
             Input.SHORTCUT -> shortcuts(title, done)
         }
     }

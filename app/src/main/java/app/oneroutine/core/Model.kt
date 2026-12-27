@@ -10,7 +10,7 @@ enum class Truth { YES, NO, UNKNOWN }
 /** How a condition or action is configured in the editor. */
 enum class Input {
     NONE, TIME, TIME_RANGE, DAYS, PERCENT, NUMBER, CHOICE, TEXT, OPTIONAL_TEXT, MULTILINE, URL,
-    APP, WIFI, BLUETOOTH, PLACE, NFC, MODE, SHORTCUT
+    APP, WIFI, BLUETOOTH, PLACE, NFC, SHORTCUT
 }
 
 /** Special access that a condition or action depends on. */
@@ -73,9 +73,7 @@ enum class Kind(
     APP("Apps and calls", "App is open", "apps", Input.APP, need = Need.USAGE),
     NOTIFICATION("Apps and calls", "Notification received from", "bell", Input.APP, need = Need.LISTENER, event = true),
     MEDIA("Apps and calls", "Music or video is playing", "music"),
-    CALL("Apps and calls", "Ringing or on a call", "call"),
-
-    MODE("Modes", "A mode is on", "focus", Input.MODE)
+    CALL("Apps and calls", "Ringing or on a call", "call")
 }
 
 /** Everything that can appear under "Then". Actions with a [key] change a setting that can be put back later. */
@@ -110,7 +108,6 @@ enum class Act(
     FLASHLIGHT("Phone", "Flashlight", "flashlight", Input.CHOICE, "on"),
     INTERNET_PANEL("Phone", "Ask to change Wi-Fi or mobile data", "wifi", need = Need.OVERLAY),
     BLUETOOTH_PANEL("Phone", "Ask to change Bluetooth", "bluetooth", need = Need.OVERLAY),
-    NOTE("Phone", "Add a note to History", "list", Input.TEXT, "Battery is {battery}%"),
 
     POWER_SAVING("Advanced", "Power saving", "battery", Input.CHOICE, "on", Need.SECURE, "power"),
     NIGHT_LIGHT("Advanced", "Night light", "moon", Input.CHOICE, "on", Need.SECURE, "night"),
@@ -155,8 +152,7 @@ data class Reading(
     /** Titles of calendar events happening now. */
     val events: List<String>? = null,
     /** When the current set of calendar events next changes, in epoch milliseconds. */
-    val nextEventChange: Long? = null,
-    val mode: String = ""
+    val nextEventChange: Long? = null
 )
 
 data class Claim(val routine: String, val value: Int)
@@ -172,22 +168,6 @@ data class EngineState(
     val truth: Map<String, Truth> = emptyMap(),
     val lastRun: Map<String, Long> = emptyMap(),
     val leases: Map<String, Lease> = emptyMap()
-)
-
-data class Entry(val name: String, val at: Long, val event: String, val lines: List<String>)
-
-data class Mode(val name: String, val about: String, val icon: String)
-
-val Modes = listOf(
-    Mode("Sleep", "Wind down and rest", "moon"),
-    Mode("Work", "Focus at the office", "briefcase"),
-    Mode("Study", "Fewer distractions", "book"),
-    Mode("Driving", "Keep your eyes on the road", "car"),
-    Mode("Exercise", "Get moving", "exercise"),
-    Mode("Relax", "Time for yourself", "home"),
-    Mode("Theatre", "Dark and quiet", "movie"),
-    Mode("Gaming", "Play without interruptions", "game"),
-    Mode("Travel", "While you're away", "airplane")
 )
 
 val MOMENT_WINDOW: Long = 10

@@ -59,7 +59,7 @@ class Device(private val c: Context, private val store: Store) : Phone {
             freeGb = StatFs(c.filesDir.path).availableBytes / 1_000_000_000L,
             app = Live.app, media = audio.isMusicActive,
             call = audio.mode in listOf(AudioManager.MODE_RINGTONE, AudioManager.MODE_IN_CALL, AudioManager.MODE_IN_COMMUNICATION),
-            location = Live.location, events = calendar?.first, nextEventChange = calendar?.second, mode = store.mode
+            location = Live.location, events = calendar?.first, nextEventChange = calendar?.second
         )
     }
 
@@ -164,7 +164,6 @@ class Device(private val c: Context, private val store: Store) : Phone {
     override fun perform(a: Action, routine: String, r: Reading): Outcome {
         val text = Rules.expand(a.value, routine, r)
         return when (a.act) {
-            Act.NOTE -> Outcome(true, text)
             Act.REMIND -> Alerts.remind(c, routine, text)
             Act.TASKS -> Alerts.remind(c, routine, text.lines().filter { it.isNotBlank() }.joinToString("\n") { "• ${it.trim()}" })
             Act.SPEAK -> { Speaker.say(c, text); Outcome(true, "") }

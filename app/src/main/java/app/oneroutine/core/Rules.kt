@@ -90,7 +90,6 @@ object Rules {
             Kind.APP -> r.app?.let { it == c.value }
             Kind.MEDIA -> r.media
             Kind.CALL -> r.call
-            Kind.MODE -> r.mode == c.value
             Kind.NFC, Kind.BOOT, Kind.NOTIFICATION -> null
         }.truth()
         return if (!c.not) result else when (result) { Truth.YES -> Truth.NO; Truth.NO -> Truth.YES; else -> Truth.UNKNOWN }
@@ -156,7 +155,6 @@ object Rules {
             Input.APP -> APP_ID.matches(value)
             Input.BLUETOOTH -> BT_ADDRESS.matches(value)
             Input.PLACE -> place(value) != null
-            Input.MODE -> Modes.any { it.name == value }
         }
     }
 
@@ -202,7 +200,6 @@ object Rules {
             c.kind == Kind.SOUND_MODE -> "Sound mode is ${choices(c.kind)[c.value]}"
             c.kind == Kind.APP -> "$shown is open"
             c.kind == Kind.NOTIFICATION -> "Notification from $shown"
-            c.kind == Kind.MODE -> "${c.value} mode is on"
             else -> c.kind.title
         }
         return if (c.not) negate(c, text) else text

@@ -64,7 +64,6 @@ class SettingsActivity : Screen() {
         card {
             row("Export routines", "Save a copy to a file. May include places, Wi-Fi names and device addresses", onClick = { if (routines.isEmpty()) toast("There's nothing to export yet") else export.launch("OneRoutine.json") })
             row("Import routines", "Add routines from a OneRoutine file", onClick = { import.launch(arrayOf("application/json", "text/*", "application/octet-stream")) })
-            row("Clear history", onClick = { Hub.send(this@SettingsActivity, edit = { clearHistory() }) { toast("History cleared") } })
         }
         note("OneRoutine ${BuildConfig.VERSION_NAME}. Everything stays on this phone.")
     }
