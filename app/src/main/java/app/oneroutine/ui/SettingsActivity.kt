@@ -25,7 +25,7 @@ class SettingsActivity : Screen() {
                 out.toByteArray()
             }
             Codec.import(bytes.toString(Charsets.UTF_8))
-        }.onSuccess { items -> Hub.send(this, edit = { routines = routines + items }) { toast("${items.size} routines added. They're off until you turn them on") } }
+        }.onSuccess { items -> Hub.send(this, edit = { routines = routines + items }) { toast("${items.size} added. They're off until you turn them on") } }
             .onFailure { toast(if (it is IllegalArgumentException) it.message ?: "Couldn't read the file" else "Couldn't read the file") }
     }
 
@@ -35,7 +35,7 @@ class SettingsActivity : Screen() {
 
     private fun draw() {
         content.removeAllViews()
-        val routines = store.routines
+        val routines = store.routines.filterNot { it.rule }
         card {
             row("Run routines automatically", "Start and end routines when their conditions change", checked = store.automatic, onCheck = { on -> Hub.send(this@SettingsActivity, edit = { automatic = on }) })
             row("Stop everything", "End active routines, put settings back and pause", onClick = {
@@ -52,7 +52,7 @@ class SettingsActivity : Screen() {
             val themes = listOf("Same as phone", "Light", "Dark")
             row("Theme", themes[store.theme], onClick = { choose("Theme", themes, store.theme) { store.theme = it; recreate() } })
         }
-        val used = routines.filter { it.enabled }.flatMap { Needs.missing(this, it) }.toSet()
+        val used = store.routines.filter { it.enabled }.flatMap { Needs.missing(this, it) }.toSet()
         caption("Permissions")
         card {
             for (n in Need.entries) {
@@ -62,9 +62,8 @@ class SettingsActivity : Screen() {
         }
         caption("Your data")
         card {
-            row("Export routines", "Save a copy to a file. May include places, Wi-Fi names and device addresses", onClick = { if (routines.isEmpty()) toast("There's nothing to export yet") else export.launch("OneRoutine.json") })
-            row("Import routines", "Add routines from a OneRoutine file", onClick = { import.launch(arrayOf("application/json", "text/*", "application/octet-stream")) })
-            row("Clear history", onClick = { Hub.send(this@SettingsActivity, edit = { clearHistory() }) { toast("History cleared") } })
+            row("Export routines and rules", "Save a copy to a file. May include places, Wi-Fi names and device addresses", onClick = { if (store.routines.isEmpty()) toast("There's nothing to export yet") else export.launch("OneRoutine.json") })
+            row("Import routines and rules", "Add them from a OneRoutine file", onClick = { import.launch(arrayOf("application/json", "text/*", "application/octet-stream")) })
         }
         note("OneRoutine ${BuildConfig.VERSION_NAME}. Everything stays on this phone.")
     }

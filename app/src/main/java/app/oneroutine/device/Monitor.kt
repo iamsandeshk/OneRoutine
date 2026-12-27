@@ -32,9 +32,12 @@ import android.net.wifi.WifiInfo
 import android.net.wifi.WifiManager
 import android.os.*
 import android.util.Log
+import android.widget.Toast
 import androidx.core.content.ContextCompat
 import app.oneroutine.R
 import app.oneroutine.core.*
+import java.time.LocalDate
+import java.time.ZoneId
 
 /**
  * Watches the phone while at least one routine is on. It only turns on the sensors, location updates
@@ -120,10 +123,50 @@ class Monitor : Service() {
                     if (e.eventType == UsageEvents.Event.ACTIVITY_RESUMED) app = e.packageName
                 }
                 usageFrom = now - 2_000 // Overlaps a little, since events can be recorded late.
-                if (app != Live.app) { Live.app = app; changed() }
+                if (app != Live.app) { Live.app = app; limitCheck = 0; told = null; changed() }
+                if (app != null && now >= limitCheck) enforceLimit(app, now)
             }
-            handler.postDelayed(this, 4_000)
+            handler.postDelayed(this, 1_500)
         }
+    }
+
+    private var limits = emptyList<Limit>()
+    private var limitCheck = 0L
+    private var told: String? = null
+
+    /** Closes [app] once its rule's time for today is used up. Adding up the day is slow, so it only happens when it could matter. */
+    private fun enforceLimit(app: String, now: Long) {
+        limitCheck = now + 60_000
+        var left = Long.MAX_VALUE
+        for (l in limits.filter { app in it.apps }) {
+            val rest = l.minutes * 60_000L - usedToday(l.apps, now)
+            left = minOf(left, rest)
+            if (rest > 0) continue
+            val text = "${l.name}: today's ${Rules.minutes(l.minutes)} are used up"
+            if (Needs.granted(this, Need.OVERLAY)) {
+                startActivity(Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_HOME).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+                Toast.makeText(this, text, Toast.LENGTH_LONG).show()
+                limitCheck = now + 5_000 // Time for the Home screen to appear, and soon enough to catch a quick return.
+            } else if (told != l.id) { told = l.id; Alerts.remind(this, l.name, "Today's ${Rules.minutes(l.minutes)} are used up") }
+            return
+        }
+        if (left < 60_000) limitCheck = now + left
+    }
+
+    private fun usedToday(apps: Set<String>, now: Long): Long {
+        val midnight = LocalDate.now().atStartOfDay(ZoneId.systemDefault()).toInstant().toEpochMilli()
+        val events = getSystemService(UsageStatsManager::class.java).queryEvents(midnight, now) ?: return 0
+        val list = mutableListOf<AppEvent>()
+        val e = UsageEvents.Event()
+        while (events.hasNextEvent()) {
+            events.getNextEvent(e)
+            when (e.eventType) {
+                UsageEvents.Event.ACTIVITY_RESUMED -> list += AppEvent(e.timeStamp, e.packageName, true)
+                UsageEvents.Event.ACTIVITY_PAUSED -> list += AppEvent(e.timeStamp, e.packageName, false)
+                UsageEvents.Event.SCREEN_NON_INTERACTIVE, UsageEvents.Event.DEVICE_SHUTDOWN -> list += AppEvent(e.timeStamp, null, false)
+            }
+        }
+        return Rules.usage(list, apps, midnight, now)
     }
 
     override fun onBind(i: Intent?): IBinder? = null
@@ -156,6 +199,8 @@ class Monitor : Service() {
         if (!wanted(store)) { stopSelf(); return START_NOT_STICKY }
         val before = watching
         watching = kinds
+        limits = limits(store)
+        limitCheck = 0
         if (Kind.FACE_DOWN in kinds && Kind.FACE_DOWN !in before) getSystemService(SensorManager::class.java).let { m ->
             m.getDefaultSensor(Sensor.TYPE_ACCELEROMETER)?.let { m.registerListener(gravity, it, SensorManager.SENSOR_DELAY_NORMAL) }
         } else if (Kind.FACE_DOWN !in kinds) { getSystemService(SensorManager::class.java).unregisterListener(gravity); Live.faceDown = null }
@@ -227,12 +272,16 @@ class Monitor : Service() {
             val store = Store(c)
             if (!wanted(store)) { if (running) c.stopService(i); return }
             val kinds = store.routines.filter { it.enabled }.flatMap { it.conditions }.map { it.kind }.toSet()
-            if (running && kinds == synced && granted(c) == access) return
-            synced = kinds; access = granted(c)
+            val limits = limits(store)
+            if (running && kinds == synced && limits == syncedLimits && granted(c) == access) return
+            synced = kinds; syncedLimits = limits; access = granted(c)
             // Android can refuse a background start. Time routines still work through alarms until the app is next opened.
             runCatching { if (running) c.startService(i) else c.startForegroundService(i) }.onFailure { Log.w("OneRoutine", "Background start refused", it); synced = null }
         }
         private var synced: Set<Kind>? = null
+        private var syncedLimits = emptyList<Limit>()
+        private data class Limit(val id: String, val name: String, val apps: Set<String>, val minutes: Int)
+        private fun limits(s: Store) = s.routines.filter { it.enabled && it.limit > 0 }.map { r -> Limit(r.id, r.name, r.conditions.map { it.value }.toSet(), r.limit) }
         private var access = emptyList<Boolean>()
         private fun granted(c: Context) = listOf(Need.LOCATION, Need.BLUETOOTH, Need.USAGE).map { Needs.granted(c, it) }
     }

@@ -15,8 +15,6 @@ class CoreTest {
         override var state = EngineState()
             set(v) { field = Codec.state(Codec.encode(v)) } // every save survives a round trip
         override var automatic = true
-        val log = mutableListOf<Entry>()
-        override fun log(entry: Entry) { log += entry }
     }
 
     private class Fake(var reading: Reading) : Phone {
@@ -33,7 +31,7 @@ class CoreTest {
 
     private val db = Memory()
     private val phone = Fake(Reading(at(12, 0), battery = 50, charging = false))
-    private fun send(s: Signal = Signal.Update()) = Engine(db, phone).handle(s)
+    private fun send(s: Signal = Signal.Update) = Engine(db, phone).handle(s)
     private fun routine(vararg c: Condition, actions: List<Action> = listOf(Action(Act.BRIGHTNESS, "20"))) =
         Routine(name = "R", conditions = c.toList(), actions = actions).also { db.routines = db.routines + it }
 
@@ -98,11 +96,11 @@ class CoreTest {
 
     @Test fun nfcRunsForDurationAndCanRepeat() {
         val r = routine(Condition(Kind.NFC, "tag"))
-        send(Signal.Event(Happening(Kind.NFC, "other"), "NFC")); assertTrue(db.state.frames.isEmpty())
-        send(Signal.Event(Happening(Kind.NFC, "tag"), "NFC")); assertTrue(r.id in db.state.frames)
+        send(Signal.Event(Happening(Kind.NFC, "other"))); assertTrue(db.state.frames.isEmpty())
+        send(Signal.Event(Happening(Kind.NFC, "tag"))); assertTrue(r.id in db.state.frames)
         send(); assertTrue("event routines do not end because the event is over", r.id in db.state.frames)
         phone.reading = phone.reading.copy(at = at(13, 0)); send(); assertEquals(200, phone.settings["brightness"])
-        send(Signal.Event(Happening(Kind.NFC, "tag"), "NFC")); assertEquals(20, phone.settings["brightness"])
+        send(Signal.Event(Happening(Kind.NFC, "tag"))); assertEquals(20, phone.settings["brightness"])
     }
 
     @Test fun exactTimeRunsEveryDay() {
@@ -142,8 +140,9 @@ class CoreTest {
     }
 
     @Test fun previewChangesNothing() {
-        val r = routine(Condition(Kind.CHARGING)); send(Signal.Preview(r.id))
-        assertEquals(200, phone.settings["brightness"]); assertEquals(1, db.log.size); assertTrue(db.state.frames.isEmpty())
+        val r = routine(Condition(Kind.CHARGING))
+        assertEquals(listOf("If Charging: not true now", "Then Brightness 20%: ready"), Engine(db, phone).preview(r))
+        assertEquals(200, phone.settings["brightness"]); assertTrue(db.state.frames.isEmpty())
     }
 
     @Test fun exportRoundTripAndImportSafety() {
@@ -154,6 +153,61 @@ class CoreTest {
         assertEquals(r.conditions, back.conditions); assertEquals(r.endActions, back.endActions)
         assertThrows(IllegalArgumentException::class.java) { Codec.import("{}") }
         assertThrows(IllegalArgumentException::class.java) { Codec.import(Codec.export(listOf(r.copy(name = "")))) }
+    }
+
+    @Test fun routinesFromVersion1StillLoad() {
+        fun load(kind: String, act: String) = Codec.routines("""[{"id":"1","name":"Old","enabled":true,"if":[{"kind":"CHARGING"},{"kind":"$kind","value":"Work"}],"then":[{"act":"VIBRATE"},{"act":"$act"}]}]""").single()
+        val old = load("MODE", "NOTE")
+        assertEquals(listOf(Kind.CHARGING), old.conditions.map { it.kind }); assertEquals(listOf(Act.VIBRATE), old.actions.map { it.act })
+        assertFalse("losing a condition must not make it start more often", old.enabled)
+        assertTrue(load("SCREEN", "NOTE").enabled)
+    }
+
+    @Test fun failedActionsAreReported() {
+        val r = routine(); phone.refuse = true
+        val e = Engine(db, phone); e.handle(Signal.Run(r.id))
+        assertEquals(1, e.problems.size); assertTrue(e.problems[0], e.problems[0].startsWith("Brightness 20%: "))
+    }
+
+    @Test fun ruleFollowsItsApps() {
+        val rule = Routine.rule(apps = listOf("a.one" to "One", "a.two" to "Two"), actions = listOf(Action(Act.BRIGHTNESS, "20")))
+        db.routines = listOf(rule)
+        fun open(app: String) { phone.reading = phone.reading.copy(app = app); send() }
+        open("a.home"); assertEquals(200, phone.settings["brightness"])
+        open("a.one"); assertEquals(20, phone.settings["brightness"])
+        open("a.two"); assertEquals("still one of the rule's apps", 20, phone.settings["brightness"])
+        open("a.home"); assertEquals(200, phone.settings["brightness"])
+        open("a.one"); phone.settings["brightness"] = 99; open("a.home"); assertEquals("changed by hand", 99, phone.settings["brightness"])
+    }
+
+    @Test fun switchingBetweenRulesKeepsTheOriginalSetting() {
+        fun rule(app: String, v: String) = Routine.rule(app, apps = listOf(app to app), actions = listOf(Action(Act.BRIGHTNESS, v)))
+        db.routines = listOf(rule("a.one", "20"), rule("a.two", "90"))
+        for ((app, expected) in listOf("a.one" to 20, "a.two" to 90, "a.one" to 20, "a.home" to 200)) {
+            phone.reading = phone.reading.copy(app = app); send(); assertEquals(app, expected, phone.settings["brightness"])
+        }
+    }
+
+    @Test fun ruleValidationNamesAndRoundTrip() {
+        val rule = Routine.rule("R", apps = listOf("a.one" to "One"), limit = 15)
+        assertNull("a limit alone is enough", Rules.problem(rule))
+        assertNotNull(Rules.problem(rule.copy(limit = 0))); assertNotNull(Rules.problem(rule.copy(conditions = emptyList())))
+        assertNotNull(Rules.problem(rule.copy(conditions = listOf(Condition(Kind.CHARGING)))))
+        assertEquals(rule, Codec.routines(Codec.encodeRoutines(listOf(rule))).single())
+        assertEquals("One", Rules.ruleName(rule)); assertEquals("15 minutes a day", Rules.effects(rule))
+    }
+
+    @Test fun usageAddsUpTimeInFront() {
+        fun used(vararg e: AppEvent) = Rules.usage(e.toList(), setOf("a", "b"), 0, 100)
+        fun on(t: Long, app: String) = AppEvent(t, app, true)
+        fun off(t: Long, app: String?) = AppEvent(t, app, false)
+        assertEquals(0, used(on(10, "x")))
+        assertEquals(20, used(on(10, "a"), off(30, "a"), on(31, "x")))
+        assertEquals("another screen of the same app", 20, used(on(10, "a"), off(20, "a"), on(20, "a"), off(30, "a")))
+        assertEquals("both apps count", 30, used(on(10, "a"), on(20, "b"), on(40, "x")))
+        assertEquals("still open", 60, used(on(40, "a")))
+        assertEquals("open since before midnight", 25, used(off(25, "a"), on(26, "x")))
+        assertEquals("screen off", 10, used(on(10, "a"), off(20, null)))
     }
 
     @Test fun templatesNeedOnlyPersonalDetails() {

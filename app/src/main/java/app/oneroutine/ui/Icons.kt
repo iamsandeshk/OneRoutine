@@ -39,6 +39,7 @@ val Icons: Map<String, Int> = linkedMapOf(
     "exercise" to R.drawable.ic_exercise,
     "home" to R.drawable.ic_home,
     "movie" to R.drawable.ic_movie,
+    "camera" to R.drawable.ic_camera,
     "game" to R.drawable.ic_game,
 )
 

@@ -59,7 +59,7 @@ class Device(private val c: Context, private val store: Store) : Phone {
             freeGb = StatFs(c.filesDir.path).availableBytes / 1_000_000_000L,
             app = Live.app, media = audio.isMusicActive,
             call = audio.mode in listOf(AudioManager.MODE_RINGTONE, AudioManager.MODE_IN_CALL, AudioManager.MODE_IN_COMMUNICATION),
-            location = Live.location, events = calendar?.first, nextEventChange = calendar?.second, mode = store.mode
+            location = Live.location, events = calendar?.first, nextEventChange = calendar?.second
         )
     }
 
@@ -114,6 +114,7 @@ class Device(private val c: Context, private val store: Store) : Phone {
             Act.SOUND_MODE -> when (a.value) { "silent" -> AudioManager.RINGER_MODE_SILENT; "vibrate" -> AudioManager.RINGER_MODE_VIBRATE; else -> AudioManager.RINGER_MODE_NORMAL }
             Act.BRIGHTNESS -> (a.value.toInt() * 2.55f).roundToInt().coerceIn(1, 255)
             Act.TIMEOUT -> a.value.toInt() * 1000
+            Act.AWAKE -> 86_400_000 // Android has no "never", so a day stands in for it.
             Act.MEDIA, Act.RING, Act.ALARM, Act.NOTIFICATION_VOLUME -> {
                 val min = audio.getStreamMinVolume(stream(key)); val max = audio.getStreamMaxVolume(stream(key))
                 (min + (max - min) * a.value.toInt() / 100f).roundToInt()
@@ -164,7 +165,6 @@ class Device(private val c: Context, private val store: Store) : Phone {
     override fun perform(a: Action, routine: String, r: Reading): Outcome {
         val text = Rules.expand(a.value, routine, r)
         return when (a.act) {
-            Act.NOTE -> Outcome(true, text)
             Act.REMIND -> Alerts.remind(c, routine, text)
             Act.TASKS -> Alerts.remind(c, routine, text.lines().filter { it.isNotBlank() }.joinToString("\n") { "• ${it.trim()}" })
             Act.SPEAK -> { Speaker.say(c, text); Outcome(true, "") }

@@ -42,7 +42,7 @@ object Needs {
     /** Opening apps falls back to a notification, so the overlay permission improves it but is not required. */
     fun missing(c: Context, r: Routine): List<Need> {
         val wanted = r.conditions.mapNotNull { it.kind.need } + (r.actions + r.endActions).mapNotNull { it.act.need } +
-            r.conditions.filter { it.kind.input == app.oneroutine.core.Input.TIME }.map { Need.EXACT_ALARM }
+            r.conditions.filter { it.kind.input == app.oneroutine.core.Input.TIME }.map { Need.EXACT_ALARM } + listOfNotNull(if (r.limit > 0) Need.OVERLAY else null)
         return wanted.distinct().filterNot { granted(c, it) }
     }
 

@@ -28,9 +28,9 @@ class WakeReceiver : BroadcastReceiver() {
     override fun onReceive(c: Context, i: Intent) {
         val wait = goAsync()
         val signal = when (i.action) {
-            Intent.ACTION_BOOT_COMPLETED -> Signal.Event(Happening(Kind.BOOT), "Phone restarted")
-            QUICK -> Store(c).quick.ifBlank { null }?.let(Signal::Run) ?: Signal.Update()
-            else -> Signal.Update()
+            Intent.ACTION_BOOT_COMPLETED -> Signal.Event(Happening(Kind.BOOT))
+            QUICK -> Store(c).quick.ifBlank { null }?.let(Signal::Run) ?: Signal.Update
+            else -> Signal.Update
         }
         Hub.send(c, signal) { wait.finish() }
     }
@@ -51,7 +51,7 @@ class NotificationWatcher : NotificationListenerService() {
         val now = System.currentTimeMillis()
         if (now - (last[app] ?: 0) < 5_000) return // Chat apps often post several updates for one message.
         last[app] = now
-        Hub.send(this, Signal.Event(Happening(Kind.NOTIFICATION, app), "Notification received"))
+        Hub.send(this, Signal.Event(Happening(Kind.NOTIFICATION, app)))
     }
 }
 
@@ -62,7 +62,7 @@ class NfcActivity : Activity() {
         @Suppress("DEPRECATION")
         val token = (intent.getParcelableArrayExtra(NfcAdapter.EXTRA_NDEF_MESSAGES)?.firstOrNull() as? NdefMessage)
             ?.records?.firstOrNull { it.toMimeType() == MIME }?.payload?.toString(Charsets.UTF_8)
-        if (token != null) Hub.send(this, Signal.Event(Happening(Kind.NFC, token), "NFC tag tapped"))
+        if (token != null) Hub.send(this, Signal.Event(Happening(Kind.NFC, token)))
         finish()
     }
     companion object { const val MIME = "application/vnd.app.oneroutine.tag" }

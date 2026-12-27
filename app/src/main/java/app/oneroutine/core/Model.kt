@@ -10,7 +10,7 @@ enum class Truth { YES, NO, UNKNOWN }
 /** How a condition or action is configured in the editor. */
 enum class Input {
     NONE, TIME, TIME_RANGE, DAYS, PERCENT, NUMBER, CHOICE, TEXT, OPTIONAL_TEXT, MULTILINE, URL,
-    APP, WIFI, BLUETOOTH, PLACE, NFC, MODE, SHORTCUT
+    APP, WIFI, BLUETOOTH, PLACE, NFC, SHORTCUT
 }
 
 /** Special access that a condition or action depends on. */
@@ -73,9 +73,7 @@ enum class Kind(
     APP("Apps and calls", "App is open", "apps", Input.APP, need = Need.USAGE),
     NOTIFICATION("Apps and calls", "Notification received from", "bell", Input.APP, need = Need.LISTENER, event = true),
     MEDIA("Apps and calls", "Music or video is playing", "music"),
-    CALL("Apps and calls", "Ringing or on a call", "call"),
-
-    MODE("Modes", "A mode is on", "focus", Input.MODE)
+    CALL("Apps and calls", "Ringing or on a call", "call")
 }
 
 /** Everything that can appear under "Then". Actions with a [key] change a setting that can be put back later. */
@@ -94,6 +92,7 @@ enum class Act(
     ADAPTIVE("Display", "Adaptive brightness", "brightness", Input.CHOICE, "on", Need.WRITE_SETTINGS, "adaptive"),
     ROTATE("Display", "Auto-rotate", "rotate", Input.CHOICE, "on", Need.WRITE_SETTINGS, "rotate"),
     TIMEOUT("Display", "Screen timeout (seconds)", "phone", Input.NUMBER, "30", Need.WRITE_SETTINGS, "timeout"),
+    AWAKE("Display", "Keep screen on", "phone", need = Need.WRITE_SETTINGS, key = "timeout"),
 
     OPEN_APP("Apps", "Open an app", "apps", Input.APP, need = Need.OVERLAY),
     SHORTCUT("Apps", "Run an app shortcut", "bolt", Input.SHORTCUT, need = Need.OVERLAY),
@@ -110,7 +109,6 @@ enum class Act(
     FLASHLIGHT("Phone", "Flashlight", "flashlight", Input.CHOICE, "on"),
     INTERNET_PANEL("Phone", "Ask to change Wi-Fi or mobile data", "wifi", need = Need.OVERLAY),
     BLUETOOTH_PANEL("Phone", "Ask to change Bluetooth", "bluetooth", need = Need.OVERLAY),
-    NOTE("Phone", "Add a note to History", "list", Input.TEXT, "Battery is {battery}%"),
 
     POWER_SAVING("Advanced", "Power saving", "battery", Input.CHOICE, "on", Need.SECURE, "power"),
     NIGHT_LIGHT("Advanced", "Night light", "moon", Input.CHOICE, "on", Need.SECURE, "night"),
@@ -136,8 +134,20 @@ data class Routine(
     val duration: Int = 60,
     /** Minutes that must pass before the routine may start by itself again. */
     val cooldown: Int = 0,
-    val oncePerDay: Boolean = false
-)
+    val oncePerDay: Boolean = false,
+    /** A rule for one or more apps: shown on the Rules tab and active while any of them is open. */
+    val rule: Boolean = false,
+    /** Minutes a day that a rule's apps may be used in total. 0 means no limit. */
+    val limit: Int = 0
+) {
+    companion object {
+        fun rule(name: String = "", icon: String = "apps", apps: List<Pair<String, String>> = emptyList(), actions: List<Action> = emptyList(), limit: Int = 0) =
+            Routine(name = name, icon = icon, matchAll = false, conditions = apps.map { (id, label) -> Condition(Kind.APP, id, label) }, actions = actions, rule = true, limit = limit)
+    }
+}
+
+/** An app coming to the front, or leaving it when [app] is null or [front] is false. */
+data class AppEvent(val at: Long, val app: String?, val front: Boolean)
 
 data class Place(val lat: Double, val lng: Double, val radius: Int)
 
@@ -155,8 +165,7 @@ data class Reading(
     /** Titles of calendar events happening now. */
     val events: List<String>? = null,
     /** When the current set of calendar events next changes, in epoch milliseconds. */
-    val nextEventChange: Long? = null,
-    val mode: String = ""
+    val nextEventChange: Long? = null
 )
 
 data class Claim(val routine: String, val value: Int)
@@ -172,22 +181,6 @@ data class EngineState(
     val truth: Map<String, Truth> = emptyMap(),
     val lastRun: Map<String, Long> = emptyMap(),
     val leases: Map<String, Lease> = emptyMap()
-)
-
-data class Entry(val name: String, val at: Long, val event: String, val lines: List<String>)
-
-data class Mode(val name: String, val about: String, val icon: String)
-
-val Modes = listOf(
-    Mode("Sleep", "Wind down and rest", "moon"),
-    Mode("Work", "Focus at the office", "briefcase"),
-    Mode("Study", "Fewer distractions", "book"),
-    Mode("Driving", "Keep your eyes on the road", "car"),
-    Mode("Exercise", "Get moving", "exercise"),
-    Mode("Relax", "Time for yourself", "home"),
-    Mode("Theatre", "Dark and quiet", "movie"),
-    Mode("Gaming", "Play without interruptions", "game"),
-    Mode("Travel", "While you're away", "airplane")
 )
 
 val MOMENT_WINDOW: Long = 10

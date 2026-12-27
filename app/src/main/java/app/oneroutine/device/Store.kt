@@ -3,11 +3,13 @@ package app.oneroutine.device
 import android.content.Context
 import android.content.SharedPreferences
 import app.oneroutine.core.*
-import org.json.JSONArray
 
 /** Everything OneRoutine saves. It all stays on the phone. */
 class Store(c: Context) : Repo {
     private val p = c.applicationContext.getSharedPreferences("oneroutine", Context.MODE_PRIVATE)
+
+    // Version 1.0 kept a history and the current mode.
+    init { if (p.contains("history") || p.contains("mode")) p.edit().remove("history").remove("mode").apply() }
 
     // Written synchronously: the engine relies on state being saved before it touches a setting.
     private fun save(edit: SharedPreferences.Editor.() -> Unit) = check(p.edit().apply(edit).commit()) { "Could not save to storage" }
@@ -23,20 +25,10 @@ class Store(c: Context) : Repo {
         get() = p.getBoolean("automatic", true)
         set(v) = save { putBoolean("automatic", v) }
 
-    var mode: String get() = text("mode"); set(v) = save { putString("mode", v) }
     /** The routine started by the widget and the quick panel button. */
     var quick: String get() = text("quick"); set(v) = save { putString("quick", v) }
     /** 0 follows the phone, 1 is light, 2 is dark. */
     var theme: Int get() = p.getInt("theme", 0); set(v) = save { putInt("theme", v) }
-
-    fun history(): List<Entry> {
-        val a = JSONArray(text("history", "[]"))
-        return (0 until a.length()).map { Codec.entry(a.getJSONObject(it)) }
-    }
-    fun clearHistory() = save { remove("history") }
-    override fun log(entry: Entry) {
-        val a = JSONArray()
-        (listOf(entry) + history()).take(150).forEach { a.put(Codec.encode(it)) }
-        save { putString("history", a.toString()) }
-    }
+    /** Show routines as tiles instead of a list. */
+    var grid: Boolean get() = p.getBoolean("grid", false); set(v) = save { putBoolean("grid", v) }
 }

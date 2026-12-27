@@ -1,6 +1,7 @@
 package app.oneroutine.ui
 
 import android.content.Context
+import android.graphics.drawable.Drawable
 import android.os.Bundle
 import android.text.InputType
 import android.view.Gravity
@@ -30,6 +31,9 @@ import com.google.android.material.appbar.AppBarLayout
 import com.google.android.material.appbar.CollapsingToolbarLayout
 
 fun Context.dp(n: Int) = (resources.displayMetrics.density * n + 0.5f).toInt()
+private val appIcons = HashMap<String, Drawable?>()
+/** The app's own icon, or null when it isn't installed. */
+fun Context.appIcon(id: String): Drawable? = appIcons.getOrPut(id) { runCatching { packageManager.getApplicationIcon(id) }.getOrNull() }
 fun Context.toast(s: String) = Toast.makeText(this, s, Toast.LENGTH_SHORT).show()
 
 /** A One UI screen: a large title that shrinks as rounded cards scroll beneath it. */
@@ -105,6 +109,21 @@ abstract class Screen : AppCompatActivity() {
         card.fill()
     }
 
+    /** Tiles of equal height side by side, two across on a phone and more on wider screens. */
+    protected fun grid(items: List<Item>) {
+        val columns = maxOf(2, resources.configuration.screenWidthDp / 200)
+        for (group in items.chunked(columns)) {
+            val line = LinearLayout(this)
+            for (i in 0 until columns) {
+                val params = LinearLayout.LayoutParams(0, -1, 1f).apply { if (i > 0) marginStart = dp(10) }
+                val item = group.getOrNull(i)
+                if (item == null) line.addView(View(this), params)
+                else line.addView((layoutInflater.inflate(R.layout.tile, line, false) as ViewGroup).also { it.clipToOutline = true; bind(it, item) }, params)
+            }
+            content.addView(line, LinearLayout.LayoutParams(-1, -2).apply { topMargin = dp(10) })
+        }
+    }
+
     protected fun dialog(title: String, view: View? = null): AlertDialog.Builder = AlertDialog.Builder(this).setTitle(title).apply {
         if (view != null) setView(FrameLayout(context).apply { setPadding(dp(24), dp(8), dp(24), 0); addView(view) })
     }
@@ -137,6 +156,40 @@ fun Context.themeColor(attr: Int): Int {
     return a.getColor(0, 0).also { a.recycle() }
 }
 
+/** What a row or a tile shows. [image] is an app's own icon and replaces [icon]. */
+class Item(
+    val title: String, val summary: String = "", val icon: Int? = null, val detail: String = "", val status: String = "", val active: Boolean = false,
+    val image: Drawable? = null, val checked: Boolean? = null, val onCheck: ((Boolean) -> Unit)? = null, val onRemove: (() -> Unit)? = null, val onLong: (() -> Unit)? = null, val onClick: (() -> Unit)? = null
+)
+
+private fun bind(v: ViewGroup, item: Item) {
+    fun text(id: Int, s: String) = v.findViewById<TextView>(id).run { text = s; isVisible = s.isNotBlank() }
+    text(R.id.row_title, item.title); text(R.id.summary, item.summary); text(R.id.detail, item.detail); text(R.id.status, item.status)
+    v.findViewById<ImageView>(R.id.icon).run {
+        isVisible = item.icon != null
+        if (item.icon != null) setImageResource(item.icon)
+        if (item.active) setBackgroundResource(R.drawable.tile_active)
+        if (item.image != null) {
+            setImageDrawable(item.image)
+            scaleType = ImageView.ScaleType.FIT_CENTER
+            val inset = context.dp(if (item.active) 6 else 2)
+            setPadding(inset, inset, inset, inset)
+            if (!item.active) background = null
+        }
+    }
+    val toggle = v.findViewById<SwitchCompat>(R.id.toggle)
+    toggle.isVisible = item.checked != null
+    toggle.isSaveEnabled = false // Rows share ids, so saved state would leak from one switch to another.
+    if (item.checked != null) {
+        toggle.isChecked = item.checked
+        toggle.contentDescription = item.title
+        toggle.setOnCheckedChangeListener { _, on -> item.onCheck?.invoke(on) }
+    }
+    val click = item.onClick ?: item.checked?.let { { toggle.toggle() } }
+    if (click != null) v.setOnClickListener { click() }
+    if (item.onLong != null) v.setOnLongClickListener { item.onLong.invoke(); true }
+}
+
 /** A rounded group of rows separated by hairlines. */
 class Card(context: Context) : LinearLayout(context) {
     init {
@@ -148,35 +201,19 @@ class Card(context: Context) : LinearLayout(context) {
     fun row(
         title: String, summary: String = "", icon: Int? = null, detail: String = "", status: String = "", active: Boolean = false,
         checked: Boolean? = null, onCheck: ((Boolean) -> Unit)? = null, onRemove: (() -> Unit)? = null, onLong: (() -> Unit)? = null, onClick: (() -> Unit)? = null
-    ): View {
+    ) = row(Item(title, summary, icon, detail, status, active, null, checked, onCheck, onRemove, onLong, onClick))
+
+    fun row(item: Item) {
         if (childCount > 0) addView(View(context).apply { setBackgroundColor(context.themeColor(androidx.appcompat.R.attr.listDividerColor)) },
-            LayoutParams(-1, maxOf(1, context.dp(1) / 2)).apply { marginStart = context.dp(if (icon != null) 74 else 16); marginEnd = context.dp(16) })
+            LayoutParams(-1, maxOf(1, context.dp(1) / 2)).apply { marginStart = context.dp(if (item.icon != null) 74 else 16); marginEnd = context.dp(16) })
         val v = inflate(context, R.layout.row, null) as ViewGroup
-        fun text(id: Int, s: String) = v.findViewById<TextView>(id).run { text = s; isVisible = s.isNotBlank() }
-        text(R.id.row_title, title); text(R.id.summary, summary); text(R.id.detail, detail); text(R.id.status, status)
-        v.findViewById<ImageView>(R.id.icon).run {
-            isVisible = icon != null
-            if (icon != null) setImageResource(icon)
-            if (active) setBackgroundResource(R.drawable.tile_active)
-        }
-        v.findViewById<SwitchCompat>(R.id.toggle).run {
-            isVisible = checked != null
-            isSaveEnabled = false // Rows share ids, so saved state would leak from one switch to another.
-            if (checked != null) {
-                isChecked = checked
-                contentDescription = title
-                setOnCheckedChangeListener { _, on -> onCheck?.invoke(on) }
-            }
-        }
+        bind(v, item)
         v.findViewById<ImageButton>(R.id.remove).run {
-            isVisible = onRemove != null
-            contentDescription = "Remove $title"
-            setOnClickListener { onRemove?.invoke() }
+            isVisible = item.onRemove != null
+            contentDescription = "Remove ${item.title}"
+            setOnClickListener { item.onRemove?.invoke() }
         }
-        val click = onClick ?: checked?.let { { v.findViewById<SwitchCompat>(R.id.toggle).toggle() } }
-        if (click != null) v.setOnClickListener { click() } else v.background = null
-        if (onLong != null) v.setOnLongClickListener { onLong(); true }
+        if (!v.hasOnClickListeners()) v.background = null
         addView(v, LayoutParams(-1, -2))
-        return v
     }
 }
