@@ -1,0 +1,22 @@
+<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    android:layout_width="match_parent" android:layout_height="wrap_content" android:background="?attr/listChoiceBackgroundIndicator"
+    android:gravity="center_vertical" android:minHeight="60dp" android:orientation="horizontal" android:paddingHorizontal="16dp" android:paddingVertical="12dp">
+
+    <ImageView android:id="@+id/icon" android:layout_width="44dp" android:layout_height="44dp" android:layout_marginEnd="14dp"
+        android:background="@drawable/tile" android:importantForAccessibility="no" android:scaleType="centerInside" android:padding="10dp" />
+
+    <LinearLayout android:layout_width="0dp" android:layout_height="wrap_content" android:layout_weight="1" android:orientation="vertical">
+        <TextView android:id="@id/row_title" android:layout_width="match_parent" android:layout_height="wrap_content"
+            android:textAppearance="?attr/textAppearanceListItem" android:textColor="?android:attr/textColorPrimary" android:textSize="17sp" />
+        <TextView android:id="@+id/summary" android:layout_width="match_parent" android:layout_height="wrap_content" android:layout_marginTop="2dp"
+            android:textColor="?android:attr/textColorSecondary" android:textSize="13sp" android:lineSpacingExtra="1dp" />
+        <TextView android:id="@+id/detail" android:layout_width="match_parent" android:layout_height="wrap_content" android:layout_marginTop="1dp"
+            android:textColor="?android:attr/textColorSecondary" android:textSize="13sp" />
+        <TextView android:id="@+id/status" android:layout_width="match_parent" android:layout_height="wrap_content" android:layout_marginTop="3dp"
+            android:textColor="?attr/colorPrimary" android:textSize="13sp" />
+    </LinearLayout>
+
+    <androidx.appcompat.widget.SwitchCompat android:id="@+id/toggle" android:layout_width="wrap_content" android:layout_height="wrap_content" android:layout_marginStart="12dp" android:minHeight="48dp" />
+    <ImageButton android:id="@+id/remove" android:layout_width="44dp" android:layout_height="44dp" android:layout_marginEnd="-10dp" android:background="?attr/selectableItemBackgroundBorderless"
+        android:contentDescription="Remove" android:src="@drawable/ic_close" android:padding="12dp" android:scaleType="fitCenter" />
+</LinearLayout>

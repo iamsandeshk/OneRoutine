@@ -1,0 +1,6 @@
+<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    android:layout_width="match_parent" android:layout_height="wrap_content" android:background="@color/page"
+    android:orientation="horizontal" android:paddingHorizontal="16dp" android:paddingVertical="6dp">
+    <Button android:id="@+id/cancel" style="?attr/borderlessButtonStyle" android:layout_width="0dp" android:layout_height="48dp" android:layout_weight="1" android:text="@android:string/cancel" />
+    <Button android:id="@+id/save" style="?attr/borderlessButtonStyle" android:layout_width="0dp" android:layout_height="48dp" android:layout_weight="1" android:text="Save" android:textColor="?attr/colorPrimary" />
+</LinearLayout>

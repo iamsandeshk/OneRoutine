@@ -1,0 +1,9 @@
+<resources>
+    <color name="page">@color/sesl_round_and_bgcolor_dark</color>
+    <color name="card">@color/sesl_background_color_dark</color>
+    <color name="widget_text">#FFFAFAFA</color>
+    <color name="tabs_solid">#FF303033</color>
+    <color name="tabs_edge">#1FFFFFFF</color>
+    <color name="tile">#1AFFFFFF</color>
+    <color name="active">#333E72F0</color>
+</resources>

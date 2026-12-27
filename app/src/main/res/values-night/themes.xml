@@ -1,0 +1,6 @@
+<resources>
+    <style name="FloatingTabs" parent="Widget.Design.TabLayout.Main.BlurBackground.IconText" />
+    <style name="LargeTitle" parent="Widget.Design.CollapsingToolbar">
+        <item name="android:background">@color/page</item>
+    </style>
+</resources>
