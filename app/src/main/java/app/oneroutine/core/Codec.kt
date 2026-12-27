@@ -19,7 +19,7 @@ object Codec {
         .put("all", r.matchAll)
         .put("if", array(r.conditions) { JSONObject().put("kind", it.kind.name).put("value", it.value).put("label", it.label).put("not", it.not) })
         .put("then", array(r.actions, ::encode)).put("end", array(r.endActions, ::encode))
-        .put("restore", r.restore).put("duration", r.duration).put("cooldown", r.cooldown).put("once", r.oncePerDay)
+        .put("restore", r.restore).put("duration", r.duration).put("cooldown", r.cooldown).put("once", r.oncePerDay).put("rule", r.rule).put("limit", r.limit)
 
     /**
      * Conditions and actions this version doesn't know are left out. A routine that loses a condition is also
@@ -31,7 +31,8 @@ object Codec {
             id = j.getString("id"), name = j.getString("name"), icon = j.optString("icon", "bolt"), enabled = j.optBoolean("enabled") && null !in conditions,
             matchAll = j.optBoolean("all", true),
             conditions = conditions.filterNotNull(), actions = actions(j.optJSONArray("then")), endActions = actions(j.optJSONArray("end")),
-            restore = j.optBoolean("restore", true), duration = j.optInt("duration", 60), cooldown = j.optInt("cooldown"), oncePerDay = j.optBoolean("once")
+            restore = j.optBoolean("restore", true), duration = j.optInt("duration", 60), cooldown = j.optInt("cooldown"), oncePerDay = j.optBoolean("once"),
+            rule = j.optBoolean("rule"), limit = j.optInt("limit")
         )
     }
 

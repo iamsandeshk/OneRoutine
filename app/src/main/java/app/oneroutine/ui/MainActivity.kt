@@ -49,9 +49,9 @@ class MainActivity : Screen() {
         val page = getColor(R.color.page)
         bottom.background = GradientDrawable(GradientDrawable.Orientation.BOTTOM_TOP, intArrayOf(page, ColorUtils.setAlphaComponent(page, 200), ColorUtils.setAlphaComponent(page, 0)))
         add = findViewById(R.id.add)
-        add.setOnClickListener { edit(Routine()) }
+        add.setOnClickListener { edit(if (tab == RULES) Routine.rule() else Routine()) }
         tabs = findViewById(R.id.tabs)
-        listOf("Routines" to R.drawable.tab_routines, "Discover" to R.drawable.tab_discover).forEachIndexed { i, (name, icon) ->
+        listOf("Routines" to R.drawable.tab_routines, "Rules" to R.drawable.tab_rules, "Discover" to R.drawable.tab_discover).forEachIndexed { i, (name, icon) ->
             tabs.addTab(tabs.newTab().setText(name).setIcon(icon), i == tab)
         }
         // SESL's own fallback is see-through, so list text shows behind the labels on phones without Samsung's blur.
@@ -76,7 +76,7 @@ class MainActivity : Screen() {
         })
         search.setOnActionExpandListener(object : MenuItem.OnActionExpandListener {
             override fun onMenuItemActionExpand(item: MenuItem): Boolean {
-                field.queryHint = if (tab == 0) "Search routines" else "Search ideas"
+                field.queryHint = listOf("Search routines", "Search rules", "Search ideas")[tab]
                 findViewById<AppBarLayout>(R.id.app_bar).setExpanded(false)
                 searching = true
                 draw()
@@ -87,12 +87,15 @@ class MainActivity : Screen() {
         if (!restored.isNullOrEmpty()) { search.expandActionView(); field.setQuery(restored, false) }
     }
 
-    /** On narrow screens or with large text, moves the centred tab aside so the add button doesn't cover it. */
+    /** On narrow screens or with large text, moves the centred tab aside so the add button doesn't cover it, or lifts the button above it. */
     private fun makeRoom() {
         val gap = dp(8)
         val left = add.left >= bottom.width / 2
         val overlap = if (left) tabs.right + gap - add.left else add.right + gap - tabs.left
-        tabs.translationX = if (tab != 0 || overlap <= 0) 0f else if (left) -overlap.toFloat() else overlap.toFloat()
+        val room = if (left) tabs.left else bottom.width - tabs.right
+        val lift = tab != DISCOVER && overlap > room
+        add.translationY = if (lift) -(tabs.height + gap).toFloat() else 0f
+        tabs.translationX = if (tab == DISCOVER || overlap <= 0 || lift) 0f else if (left) -overlap.toFloat() else overlap.toFloat()
     }
 
     override fun onSaveInstanceState(out: Bundle) { super.onSaveInstanceState(out); out.putInt("tab", tab); out.putString("query", query) }
@@ -102,42 +105,45 @@ class MainActivity : Screen() {
     private fun edit(r: Routine) = startActivity(Intent(this, EditorActivity::class.java).putExtra(EditorActivity.ROUTINE, Codec.encodeRoutines(listOf(r))))
 
     private fun draw() {
-        title(if (tab == 0) "My routines" else "Discover")
-        view.isVisible = tab == 0 && !searching
+        title(listOf("My routines", "Rules", "Discover")[tab])
+        view.isVisible = tab != DISCOVER && !searching
         toolbar.menu.findItem(R.id.settings).isVisible = !searching
         view.setIcon(if (store.grid) R.drawable.ic_rows else R.drawable.ic_grid).title = if (store.grid) "List view" else "Grid view"
-        if (tab == 0) add.show() else add.hide()
+        add.contentDescription = if (tab == RULES) "Add rule" else getString(R.string.add_routine)
+        if (tab != DISCOVER) add.show() else add.hide()
         makeRoom()
         content.removeAllViews()
-        if (tab == 0) routines() else discover()
+        if (tab != DISCOVER) saved(rules = tab == RULES) else discover()
         if (content.childCount == 0) note("Nothing matches \"$query\"")
     }
 
-    private fun actions(r: Routine) = r.actions.joinToString(" · ") { Rules.describe(it) }
-
     /** True when every word typed appears in the routine's name, conditions or actions. */
     private fun matches(r: Routine): Boolean {
-        val text = "${r.name} ${Rules.summary(r)} ${actions(r)}"
+        val text = "${r.name} ${Rules.summary(r)} ${Rules.effects(r)}"
         return query.split(' ').all { text.contains(it, ignoreCase = true) }
     }
 
-    private fun routines() {
-        val all = store.routines
+    private fun saved(rules: Boolean) {
+        val all = store.routines.filter { it.rule == rules }
         val active = store.state.frames
         if (!store.automatic && query.isEmpty()) card {
-            row(Item("Routines are paused", "Nothing starts by itself until you turn this on", R.drawable.ic_power, checked = false, onCheck = { Hub.send(this@MainActivity, edit = { automatic = true }) }))
+            row(Item(if (rules) "Rules are paused" else "Routines are paused", "Nothing starts by itself until you turn this on", R.drawable.ic_power, checked = false, onCheck = { Hub.send(this@MainActivity, edit = { automatic = true }) }))
         }
         if (all.isEmpty()) {
             card {
-                row("Add your first routine", "Choose when it starts and what your phone does", R.drawable.ic_add) { edit(Routine()) }
-                row("Browse ideas", "Start from a ready-made routine", R.drawable.ic_compass) { tabs.getTabAt(1)?.select() }
+                if (rules) row("Add your first rule", "Choose an app and the settings to use while it's open", R.drawable.ic_add) { edit(Routine.rule()) }
+                else row("Add your first routine", "Choose when it starts and what your phone does", R.drawable.ic_add) { edit(Routine()) }
+                row("Browse ideas", if (rules) "Start from a ready-made rule" else "Start from a ready-made routine", R.drawable.ic_compass) { tabs.getTabAt(DISCOVER)?.select() }
             }
             return
         }
         val items = all.filter(::matches).map { r ->
             val frame = active[r.id]
             val missing = if (r.enabled) Needs.missing(this, r) else emptyList()
-            Item(r.name, Rules.summary(r), icon(r.icon), detail = actions(r), active = frame != null,
+            Item(r.name, if (rules) Rules.effects(r) else Rules.summary(r), icon(r.icon), active = frame != null,
+                // A rule named after its app doesn't need to repeat it.
+                detail = if (!rules) Rules.effects(r) else r.conditions.joinToString { it.label.ifBlank { it.value } }.takeIf { it != r.name }.orEmpty(),
+                image = r.conditions.singleOrNull()?.takeIf { rules }?.let { appIcon(it.value) },
                 status = listOfNotNull(
                     if (frame == null) null else if (frame.until in 1 until Long.MAX_VALUE) "On until ${DateUtils.formatDateTime(this, frame.until, DateUtils.FORMAT_SHOW_TIME)}" else "On now",
                     if (missing.isEmpty()) null else "Permission needed"
@@ -152,15 +158,16 @@ class MainActivity : Screen() {
     }
 
     private fun menu(r: Routine, active: Boolean) {
-        val items = listOf<Pair<String, () -> Unit>>(
-            (if (active) "Stop" else "Start now") to { Hub.send(this, Signal.Run(r.id)) },
+        val items = listOfNotNull<Pair<String, () -> Unit>>(
+            // Rules follow their app, so there is nothing to start by hand.
+            if (r.rule) null else (if (active) "Stop" else "Start now") to { Hub.send(this, Signal.Run(r.id)) },
             "Edit" to { edit(r) },
             "Test without changing anything" to { Hub.preview(this, r) { lines ->
                 if (!isFinishing && !isDestroyed) dialog("${r.name} test").setMessage(lines.joinToString("\n\n")).setPositiveButton("OK", null).show()
             } },
             "Duplicate" to { edit(r.copy(id = UUID.randomUUID().toString(), name = r.name.take(55) + " copy")) },
-            "Add to Home screen" to { pin(r) },
-            "Use for widget and quick panel" to { Hub.send(this, edit = { quick = r.id }) { toast("The widget and quick panel button now start ${r.name}") } },
+            if (r.rule) null else "Add to Home screen" to { pin(r) },
+            if (r.rule) null else "Use for widget and quick panel" to { Hub.send(this, edit = { quick = r.id }) { toast("The widget and quick panel button now start ${r.name}") } },
             "Delete" to { delete(r) }
         )
         dialog(r.name).setItems(items.map { it.first }.toTypedArray()) { _, i -> items[i].second() }.show()
@@ -184,10 +191,12 @@ class MainActivity : Screen() {
             if (items.isEmpty()) continue
             caption(group)
             card {
-                for (r in items) row(r.name, Rules.summary(r).replace(": tap to set up", ""), icon(r.icon), detail = actions(r)) {
+                for (r in items) row(r.name, Rules.summary(r).replace(": tap to set up", ""), icon(r.icon), detail = Rules.effects(r)) {
                     edit(r.copy(id = UUID.randomUUID().toString()))
                 }
             }
         }
     }
+
+    private companion object { const val RULES = 1; const val DISCOVER = 2 }
 }

@@ -92,6 +92,7 @@ enum class Act(
     ADAPTIVE("Display", "Adaptive brightness", "brightness", Input.CHOICE, "on", Need.WRITE_SETTINGS, "adaptive"),
     ROTATE("Display", "Auto-rotate", "rotate", Input.CHOICE, "on", Need.WRITE_SETTINGS, "rotate"),
     TIMEOUT("Display", "Screen timeout (seconds)", "phone", Input.NUMBER, "30", Need.WRITE_SETTINGS, "timeout"),
+    AWAKE("Display", "Keep screen on", "phone", need = Need.WRITE_SETTINGS, key = "timeout"),
 
     OPEN_APP("Apps", "Open an app", "apps", Input.APP, need = Need.OVERLAY),
     SHORTCUT("Apps", "Run an app shortcut", "bolt", Input.SHORTCUT, need = Need.OVERLAY),
@@ -133,8 +134,20 @@ data class Routine(
     val duration: Int = 60,
     /** Minutes that must pass before the routine may start by itself again. */
     val cooldown: Int = 0,
-    val oncePerDay: Boolean = false
-)
+    val oncePerDay: Boolean = false,
+    /** A rule for one or more apps: shown on the Rules tab and active while any of them is open. */
+    val rule: Boolean = false,
+    /** Minutes a day that a rule's apps may be used in total. 0 means no limit. */
+    val limit: Int = 0
+) {
+    companion object {
+        fun rule(name: String = "", icon: String = "apps", apps: List<Pair<String, String>> = emptyList(), actions: List<Action> = emptyList(), limit: Int = 0) =
+            Routine(name = name, icon = icon, matchAll = false, conditions = apps.map { (id, label) -> Condition(Kind.APP, id, label) }, actions = actions, rule = true, limit = limit)
+    }
+}
+
+/** An app coming to the front, or leaving it when [app] is null or [front] is false. */
+data class AppEvent(val at: Long, val app: String?, val front: Boolean)
 
 data class Place(val lat: Double, val lng: Double, val radius: Int)
 

@@ -169,6 +169,47 @@ class CoreTest {
         assertEquals(1, e.problems.size); assertTrue(e.problems[0], e.problems[0].startsWith("Brightness 20%: "))
     }
 
+    @Test fun ruleFollowsItsApps() {
+        val rule = Routine.rule(apps = listOf("a.one" to "One", "a.two" to "Two"), actions = listOf(Action(Act.BRIGHTNESS, "20")))
+        db.routines = listOf(rule)
+        fun open(app: String) { phone.reading = phone.reading.copy(app = app); send() }
+        open("a.home"); assertEquals(200, phone.settings["brightness"])
+        open("a.one"); assertEquals(20, phone.settings["brightness"])
+        open("a.two"); assertEquals("still one of the rule's apps", 20, phone.settings["brightness"])
+        open("a.home"); assertEquals(200, phone.settings["brightness"])
+        open("a.one"); phone.settings["brightness"] = 99; open("a.home"); assertEquals("changed by hand", 99, phone.settings["brightness"])
+    }
+
+    @Test fun switchingBetweenRulesKeepsTheOriginalSetting() {
+        fun rule(app: String, v: String) = Routine.rule(app, apps = listOf(app to app), actions = listOf(Action(Act.BRIGHTNESS, v)))
+        db.routines = listOf(rule("a.one", "20"), rule("a.two", "90"))
+        for ((app, expected) in listOf("a.one" to 20, "a.two" to 90, "a.one" to 20, "a.home" to 200)) {
+            phone.reading = phone.reading.copy(app = app); send(); assertEquals(app, expected, phone.settings["brightness"])
+        }
+    }
+
+    @Test fun ruleValidationNamesAndRoundTrip() {
+        val rule = Routine.rule("R", apps = listOf("a.one" to "One"), limit = 15)
+        assertNull("a limit alone is enough", Rules.problem(rule))
+        assertNotNull(Rules.problem(rule.copy(limit = 0))); assertNotNull(Rules.problem(rule.copy(conditions = emptyList())))
+        assertNotNull(Rules.problem(rule.copy(conditions = listOf(Condition(Kind.CHARGING)))))
+        assertEquals(rule, Codec.routines(Codec.encodeRoutines(listOf(rule))).single())
+        assertEquals("One", Rules.ruleName(rule)); assertEquals("15 minutes a day", Rules.effects(rule))
+    }
+
+    @Test fun usageAddsUpTimeInFront() {
+        fun used(vararg e: AppEvent) = Rules.usage(e.toList(), setOf("a", "b"), 0, 100)
+        fun on(t: Long, app: String) = AppEvent(t, app, true)
+        fun off(t: Long, app: String?) = AppEvent(t, app, false)
+        assertEquals(0, used(on(10, "x")))
+        assertEquals(20, used(on(10, "a"), off(30, "a"), on(31, "x")))
+        assertEquals("another screen of the same app", 20, used(on(10, "a"), off(20, "a"), on(20, "a"), off(30, "a")))
+        assertEquals("both apps count", 30, used(on(10, "a"), on(20, "b"), on(40, "x")))
+        assertEquals("still open", 60, used(on(40, "a")))
+        assertEquals("open since before midnight", 25, used(off(25, "a"), on(26, "x")))
+        assertEquals("screen off", 10, used(on(10, "a"), off(20, null)))
+    }
+
     @Test fun templatesNeedOnlyPersonalDetails() {
         val personal = setOf(Input.WIFI, Input.PLACE, Input.BLUETOOTH, Input.NFC)
         for (r in Templates.flatMap { it.second }) {

@@ -1,6 +1,7 @@
 package app.oneroutine.ui
 
 import android.content.Context
+import android.graphics.drawable.Drawable
 import android.os.Bundle
 import android.text.InputType
 import android.view.Gravity
@@ -30,6 +31,9 @@ import com.google.android.material.appbar.AppBarLayout
 import com.google.android.material.appbar.CollapsingToolbarLayout
 
 fun Context.dp(n: Int) = (resources.displayMetrics.density * n + 0.5f).toInt()
+private val appIcons = HashMap<String, Drawable?>()
+/** The app's own icon, or null when it isn't installed. */
+fun Context.appIcon(id: String): Drawable? = appIcons.getOrPut(id) { runCatching { packageManager.getApplicationIcon(id) }.getOrNull() }
 fun Context.toast(s: String) = Toast.makeText(this, s, Toast.LENGTH_SHORT).show()
 
 /** A One UI screen: a large title that shrinks as rounded cards scroll beneath it. */
@@ -152,10 +156,10 @@ fun Context.themeColor(attr: Int): Int {
     return a.getColor(0, 0).also { a.recycle() }
 }
 
-/** What a row or a tile shows. */
+/** What a row or a tile shows. [image] is an app's own icon and replaces [icon]. */
 class Item(
     val title: String, val summary: String = "", val icon: Int? = null, val detail: String = "", val status: String = "", val active: Boolean = false,
-    val checked: Boolean? = null, val onCheck: ((Boolean) -> Unit)? = null, val onRemove: (() -> Unit)? = null, val onLong: (() -> Unit)? = null, val onClick: (() -> Unit)? = null
+    val image: Drawable? = null, val checked: Boolean? = null, val onCheck: ((Boolean) -> Unit)? = null, val onRemove: (() -> Unit)? = null, val onLong: (() -> Unit)? = null, val onClick: (() -> Unit)? = null
 )
 
 private fun bind(v: ViewGroup, item: Item) {
@@ -165,6 +169,13 @@ private fun bind(v: ViewGroup, item: Item) {
         isVisible = item.icon != null
         if (item.icon != null) setImageResource(item.icon)
         if (item.active) setBackgroundResource(R.drawable.tile_active)
+        if (item.image != null) {
+            setImageDrawable(item.image)
+            scaleType = ImageView.ScaleType.FIT_CENTER
+            val inset = context.dp(if (item.active) 6 else 2)
+            setPadding(inset, inset, inset, inset)
+            if (!item.active) background = null
+        }
     }
     val toggle = v.findViewById<SwitchCompat>(R.id.toggle)
     toggle.isVisible = item.checked != null
@@ -190,7 +201,7 @@ class Card(context: Context) : LinearLayout(context) {
     fun row(
         title: String, summary: String = "", icon: Int? = null, detail: String = "", status: String = "", active: Boolean = false,
         checked: Boolean? = null, onCheck: ((Boolean) -> Unit)? = null, onRemove: (() -> Unit)? = null, onLong: (() -> Unit)? = null, onClick: (() -> Unit)? = null
-    ) = row(Item(title, summary, icon, detail, status, active, checked, onCheck, onRemove, onLong, onClick))
+    ) = row(Item(title, summary, icon, detail, status, active, null, checked, onCheck, onRemove, onLong, onClick))
 
     fun row(item: Item) {
         if (childCount > 0) addView(View(context).apply { setBackgroundColor(context.themeColor(androidx.appcompat.R.attr.listDividerColor)) },

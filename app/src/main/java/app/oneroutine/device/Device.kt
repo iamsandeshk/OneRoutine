@@ -114,6 +114,7 @@ class Device(private val c: Context, private val store: Store) : Phone {
             Act.SOUND_MODE -> when (a.value) { "silent" -> AudioManager.RINGER_MODE_SILENT; "vibrate" -> AudioManager.RINGER_MODE_VIBRATE; else -> AudioManager.RINGER_MODE_NORMAL }
             Act.BRIGHTNESS -> (a.value.toInt() * 2.55f).roundToInt().coerceIn(1, 255)
             Act.TIMEOUT -> a.value.toInt() * 1000
+            Act.AWAKE -> 86_400_000 // Android has no "never", so a day stands in for it.
             Act.MEDIA, Act.RING, Act.ALARM, Act.NOTIFICATION_VOLUME -> {
                 val min = audio.getStreamMinVolume(stream(key)); val max = audio.getStreamMaxVolume(stream(key))
                 (min + (max - min) * a.value.toInt() / 100f).roundToInt()

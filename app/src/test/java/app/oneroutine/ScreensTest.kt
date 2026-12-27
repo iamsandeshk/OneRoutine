@@ -43,7 +43,7 @@ class ScreensTest {
                     else -> it
                 }
             })
-        }
+        } + Templates.first { it.first == "Rules for apps" }.second.map { r -> if (r.conditions.isEmpty()) r.copy(conditions = listOf(Condition(Kind.APP, "com.example.one", "One"), Condition(Kind.APP, "com.example.two", "Two"))) else r }
     }
 
     private fun <T : AppCompatActivity> open(type: Class<T>, name: String, intent: Intent = Intent(context, type), then: (T) -> Unit = {}) {
@@ -71,7 +71,7 @@ class ScreensTest {
         val tabs = a.findViewById<TabLayout>(R.id.tabs)
         assertEquals(TabLayout.SESL_MODE_MAIN, tabs.tabMode)
         assertTrue("Sleep routine" in texts(a.findViewById(R.id.content)))
-        for ((i, expected) in listOf(1 to "Flip to focus", 0 to "Low battery")) {
+        for ((i, expected) in listOf(1 to "Instagram", 2 to "Flip to focus", 0 to "Low battery")) {
             tabs.getTabAt(i)!!.select()
             assertTrue(expected in texts(a.findViewById(R.id.content)))
         }
@@ -93,9 +93,18 @@ class ScreensTest {
     }
     @Test @Config(qualifiers = "w320dp-h640dp-xhdpi", fontScale = 1.5f) fun addButtonClearsTabsOnSmallScreens() = open(MainActivity::class.java, "small") { a ->
         val tabs = a.findViewById<View>(R.id.tabs); val add = a.findViewById<View>(R.id.add)
-        assertTrue("${tabs.right + tabs.translationX} ${add.left}", tabs.right + tabs.translationX <= add.left && tabs.left + tabs.translationX >= 0)
+        assertTrue("${tabs.right + tabs.translationX} ${add.left}", (tabs.right + tabs.translationX <= add.left || add.bottom + add.translationY <= tabs.top) && tabs.left + tabs.translationX >= 0)
     }
-    @Test fun discover() = open(MainActivity::class.java, "discover") { it.findViewById<TabLayout>(R.id.tabs).getTabAt(1)!!.select() }
+    @Test fun discover() = open(MainActivity::class.java, "discover") { it.findViewById<TabLayout>(R.id.tabs).getTabAt(2)!!.select() }
+    @Test fun rules() = open(MainActivity::class.java, "rules") { a ->
+        a.findViewById<TabLayout>(R.id.tabs).getTabAt(1)!!.select()
+        val shown = texts(a.findViewById(R.id.content))
+        assertTrue("$shown", "Media volume 20% · 15 minutes a day" in shown); assertFalse("Sleep routine" in shown)
+    }
+    @Test fun ruleEditor() {
+        val i = Intent(context, EditorActivity::class.java).putExtra(EditorActivity.ROUTINE, Codec.encodeRoutines(listOf(Store(context).routines.first { it.name == "Instagram" })))
+        open(EditorActivity::class.java, "rule-editor", i) { assertTrue("15 minutes a day" in texts(it.findViewById(R.id.content))) }
+    }
     @Test @Config(qualifiers = "+night") fun dark() = open(MainActivity::class.java, "routines-dark")
     @Test fun editor() {
         val i = Intent(context, EditorActivity::class.java).putExtra(EditorActivity.ROUTINE, Codec.encodeRoutines(listOf(Store(context).routines[2])))

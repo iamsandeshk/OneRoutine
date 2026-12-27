@@ -65,12 +65,14 @@ class EditorActivity : Screen() {
         original = Codec.routines(intent.getStringExtra(ROUTINE)!!).single()
         r = b?.getString("draft")?.let { Codec.routines(it).single() } ?: original
         section = b?.getInt("section") ?: 0
-        title(if (store.routines.any { it.id == r.id }) "Edit routine" else "Add routine", back = true)
+        val what = if (r.rule) "rule" else "routine"
+        title(if (store.routines.any { it.id == r.id }) "Edit $what" else "Add $what", back = true)
         layoutInflater.inflate(R.layout.save_bar, bottom)
         findViewById<View>(R.id.cancel).setOnClickListener { leave() }
         findViewById<View>(R.id.save).setOnClickListener { save() }
         onBackPressedDispatcher.addCallback(this) { leave() }
         draw()
+        if (b == null && r.rule && r.conditions.isEmpty()) addApp()
     }
 
     override fun onSaveInstanceState(out: Bundle) { super.onSaveInstanceState(out); out.putString("draft", Codec.encodeRoutines(listOf(r))); out.putInt("section", section) }
@@ -91,10 +93,10 @@ class EditorActivity : Screen() {
     }
 
     private fun save() {
-        val done = r.copy(name = r.name.trim())
+        val done = r.copy(name = r.name.trim().ifEmpty { if (r.rule) Rules.ruleName(r) else "" })
         Rules.problem(done)?.let { return toast(it) }
         Hub.send(this, Signal.Edited(done.id), edit = {
-            check(routines.size < 100 || routines.any { it.id == done.id }) { "You can have up to 100 routines" }
+            check(routines.size < 100 || routines.any { it.id == done.id }) { "You can have up to 100 routines and rules" }
             routines = if (routines.any { it.id == done.id }) routines.map { if (it.id == done.id) done else it } else routines + done
         }) { error -> if (error == null) finish() else toast(error.message ?: "Couldn't save") }
     }
@@ -102,9 +104,57 @@ class EditorActivity : Screen() {
     private fun draw() {
         val at = scroll.scrollY
         content.removeAllViews()
+        if (r.rule) drawRule() else drawRoutine()
+        scroll.post { scroll.scrollTo(0, at) }
+    }
+
+    private fun drawRule() {
+        caption("When one of these is open")
+        card {
+            r.conditions.forEachIndexed { i, c ->
+                row(Item(c.label.ifBlank { c.value }, icon = R.drawable.ic_apps, image = appIcon(c.value), status = missing(Need.USAGE), onClick = { request(Need.USAGE) },
+                    onRemove = { change { it.copy(conditions = it.conditions.filterIndexed { n, _ -> n != i }) } }))
+            }
+            if (r.conditions.size < Rules.MAX_ITEMS) row("Add app", icon = R.drawable.ic_add) { addApp() }
+        }
+        caption("Use these settings")
+        actionCard(1, "Add setting or action")
+        card {
+            row("Daily time limit", if (r.limit == 0) "No limit" else "${Rules.minutes(r.limit)} a day" + if (r.conditions.size > 1) ", shared by these apps" else "",
+                status = if (r.limit == 0) "" else missing(Need.OVERLAY), onClick = { chooseLimit() })
+        }
+        caption("When it closes")
+        if (r.actions.any { it.act.key != null }) card {
+            row("Put settings back", "Settings you change yourself while it's open are left alone", checked = r.restore, onCheck = { on -> change { it.copy(restore = on) } })
+        }
+        actionCard(2, "Add closing action")
+        caption("Name")
+        card {
+            row(r.name.ifBlank { Rules.ruleName(r).ifBlank { "Name" } }, "Tap to rename", if (r.conditions.size == 1) null else icon(r.icon)) { rename("Rule name") }
+            // A rule for one app shows that app's own icon.
+            if (r.conditions.size != 1) row("Icon", onClick = { chooseIcon() })
+        }
+    }
+
+    private fun addApp() = apps("Choose an app") { id, label ->
+        if (r.conditions.none { it.value == id }) change { it.copy(conditions = it.conditions + Condition(Kind.APP, id, label)) }
+        request(Need.USAGE)
+    }
+
+    private fun chooseLimit() {
+        val options = (listOf(0, 5, 10, 15, 30, 45, 60, 90, 120, 180) + r.limit).distinct().sorted()
+        choose("Daily time limit", options.map { if (it == 0) "No limit" else Rules.minutes(it) }, options.indexOf(r.limit)) { i ->
+            change { it.copy(limit = options[i]) }
+            if (options[i] > 0) request(Need.OVERLAY)
+        }
+    }
+
+    private fun rename(title: String) = ask(title, r.name, "Name") { s -> if (s.length !in (if (r.rule) 0 else 1)..60) "Use 1 to 60 characters" else { change { it.copy(name = s) }; null } }
+
+    private fun drawRoutine() {
         card {
             row(r.name.ifBlank { "Name" }, if (r.name.isBlank()) "Tap to name your routine" else "Tap to rename", icon(r.icon)) {
-                ask("Routine name", r.name, "Name") { s -> if (s.isBlank() || s.length > 60) "Use 1 to 60 characters" else { change { it.copy(name = s) }; null } }
+                rename("Routine name")
             }
             row("Icon", onClick = { chooseIcon() })
         }
@@ -129,9 +179,9 @@ class EditorActivity : Screen() {
         val restores = r.actions.any { it.act.key != null }
         card {
             if (restores) row("Put settings back", "Settings you change yourself while it's on are left alone", checked = r.restore, onCheck = { on -> change { it.copy(restore = on) } })
-            if (Rules.hasMoment(r)) row("Stay on for", if (r.duration == 0) "Until I stop it" else minutes(r.duration), onClick = {
+            if (Rules.hasMoment(r)) row("Stay on for", if (r.duration == 0) "Until I stop it" else Rules.minutes(r.duration), onClick = {
                 val options = listOf(1, 5, 15, 30, 60, 120, 240, 480, 0)
-                choose("Stay on for", options.map { if (it == 0) "Until I stop it" else minutes(it) }, options.indexOf(r.duration)) { i -> change { it.copy(duration = options[i]) } }
+                choose("Stay on for", options.map { if (it == 0) "Until I stop it" else Rules.minutes(it) }, options.indexOf(r.duration)) { i -> change { it.copy(duration = options[i]) } }
             })
         }
         actionCard(2, "Add closing action")
@@ -140,13 +190,12 @@ class EditorActivity : Screen() {
             caption("Limits")
             card {
                 row("Once a day at most", checked = r.oncePerDay, onCheck = { on -> r = r.copy(oncePerDay = on) })
-                row("Wait before starting again", if (r.cooldown == 0) "No wait" else minutes(r.cooldown), onClick = {
+                row("Wait before starting again", if (r.cooldown == 0) "No wait" else Rules.minutes(r.cooldown), onClick = {
                     val options = listOf(0, 5, 15, 30, 60, 180, 720)
-                    choose("Wait before starting again", options.map { if (it == 0) "No wait" else minutes(it) }, options.indexOf(r.cooldown)) { i -> change { it.copy(cooldown = options[i]) } }
+                    choose("Wait before starting again", options.map { if (it == 0) "No wait" else Rules.minutes(it) }, options.indexOf(r.cooldown)) { i -> change { it.copy(cooldown = options[i]) } }
                 })
             }
         }
-        scroll.post { scroll.scrollTo(0, at) }
     }
 
     private fun actionCard(s: Int, add: String) = card {
@@ -157,7 +206,6 @@ class EditorActivity : Screen() {
         if (actions(s).size < Rules.MAX_ITEMS) row(add, icon = R.drawable.ic_add) { pick(s) }
     }
 
-    private fun minutes(n: Int) = if (n % 60 == 0) "${n / 60} hour${if (n == 60) "" else "s"}" else "$n minute${if (n == 1) "" else "s"}"
     private fun missing(n: Need?) = if (n == null || Needs.granted(this, n)) "" else "Needs ${n.title}"
 
     private fun conditionMenu(i: Int, c: Condition) {

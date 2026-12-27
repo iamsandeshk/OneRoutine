@@ -17,7 +17,7 @@ does (**Then**), and OneRoutine puts your settings back when it ends. No account
 | Then | |
 |---|---|
 | Sound | Do Not Disturb, sound mode, media, ringtone, notification and alarm volume |
-| Display | Brightness, adaptive brightness, auto-rotate, screen timeout |
+| Display | Brightness, adaptive brightness, auto-rotate, screen timeout, keep screen on |
 | Apps | Open an app, run an app shortcut, open a web page, navigate, control music |
 | Reminders | Reminder, task list, read aloud, vibrate, start a timer |
 | Phone | Flashlight, ask to change Wi-Fi/mobile data or Bluetooth |
@@ -26,8 +26,13 @@ does (**Then**), and OneRoutine puts your settings back when it ends. No account
 Conditions can be combined with *all* or *any*, and most can be reversed ("not charging"). Routines can also have closing
 actions, a once-a-day limit and a waiting time, and can be started from the app, a widget, the quick panel or a Home screen shortcut. View them as a list or a grid, and search by name, condition or action.
 
+**Rules** are for apps: pick one or more, and the settings to use while any of them is open. Your own settings come back when you
+open something else. A rule can also have a daily time limit, after which the app is closed for the rest of the day.
+
 ## Limits set by Android
 
+- Rules need "Usage access" to see which app is open, and notice a change within about two seconds. Daily limits need "Appear on top"
+  to close an app. Without it you get a notification.
 - Apps can't switch Wi-Fi, mobile data or Bluetooth. OneRoutine opens the system panel instead.
 - Opening apps in the background needs "Appear on top". Without it you get a notification to tap.
 - Wi-Fi names and places need location access all the time.

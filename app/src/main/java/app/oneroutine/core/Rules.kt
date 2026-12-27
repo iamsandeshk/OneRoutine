@@ -166,7 +166,10 @@ object Rules {
     fun problem(r: Routine): String? = when {
         r.name.isBlank() -> "Give your routine a name"
         r.name.length > 60 -> "Use a shorter name"
-        r.actions.isEmpty() -> "Add something for this routine to do"
+        r.rule && r.conditions.isEmpty() -> "Choose an app"
+        r.rule && (r.matchAll || r.conditions.any { it.kind != Kind.APP || it.not }) -> "A rule can only be about apps"
+        r.limit !in 0..1440 || (r.limit > 0 && !r.rule) -> "Choose a time of 24 hours or less"
+        r.actions.isEmpty() && r.limit == 0 -> "Add something for this routine to do"
         maxOf(r.conditions.size, r.actions.size, r.endActions.size) > MAX_ITEMS -> "Use $MAX_ITEMS items or fewer in each section"
         r.duration !in 0..1440 || r.cooldown !in 0..1440 -> "Choose a time of 24 hours or less"
         else -> r.conditions.firstOrNull { !valid(it) }?.let { "Finish setting up \"${it.kind.title}\"" }
@@ -237,7 +240,34 @@ object Rules {
         }
     }
 
-    fun summary(r: Routine) = if (r.conditions.isEmpty()) "Start by hand"
+    /** What a rule is called when it hasn't been given a name. */
+    fun ruleName(r: Routine): String {
+        val apps = r.conditions.map { it.label.ifBlank { it.value } }
+        return (if (apps.size > 2) "${apps[0]} and ${apps.size - 1} more" else apps.joinToString(" and ")).take(60)
+    }
+
+    fun minutes(n: Int) = if (n % 60 == 0) "${n / 60} hour${if (n == 60) "" else "s"}" else "$n minute${if (n == 1) "" else "s"}"
+
+    /** Everything a routine or rule does, on one line. */
+    fun effects(r: Routine) = (r.actions.map { describe(it) } + listOfNotNull(if (r.limit > 0) "${minutes(r.limit)} a day" else null)).joinToString(" · ")
+
+    /** How long [apps] were in front between [from] and [now], in milliseconds. [events] must be in time order. */
+    fun usage(events: List<AppEvent>, apps: Set<String>, from: Long, now: Long): Long {
+        var total = 0L
+        var since: Long? = null
+        var seen = false
+        for (e in events) {
+            val ours = e.app in apps
+            // Closing without having been opened means it was already open at the start.
+            if (!seen && ours && !e.front) since = from
+            if (ours) seen = true
+            if (since != null && (e.front || ours || e.app == null)) { total += e.at - since; since = null }
+            if (ours && e.front) since = e.at
+        }
+        return total + (since?.let { now - it } ?: 0)
+    }
+
+    fun summary(r: Routine) = if (r.conditions.isEmpty()) (if (r.rule) "Choose apps" else "Start by hand")
         else r.conditions.joinToString(if (r.matchAll) " · " else " or ") { describe(it) }
 
     fun expand(text: String, name: String, r: Reading) = text
