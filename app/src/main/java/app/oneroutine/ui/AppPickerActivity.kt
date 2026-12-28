@@ -45,6 +45,7 @@ class AppPickerActivity : Screen() {
             setPadding(dp(10), dp(4), dp(10), dp(24))
         }
         scroll.isVisible = false
+        floating.setRecyclerView(list)
         findViewById<CoordinatorLayout>(R.id.root).addView(list, 1, CoordinatorLayout.LayoutParams(-1, -1).apply { behavior = AppBarLayout.ScrollingViewBehavior() })
         if (many) buttons(R.layout.done_bar) { if (it == R.id.done) finishWith(all.filter { a -> a.id in chosen }) else finish() }
         worker.execute {

@@ -8,6 +8,8 @@ import android.graphics.drawable.GradientDrawable
 import android.os.Bundle
 import android.text.InputType
 import android.view.Gravity
+import android.text.TextUtils
+import android.view.MotionEvent
 import android.view.View
 import android.view.ViewGroup
 import android.view.animation.Interpolator
@@ -38,6 +40,8 @@ import app.oneroutine.device.Store
 import com.google.android.material.appbar.AppBarLayout
 import com.google.android.material.appbar.CollapsingToolbarLayout
 import com.google.android.material.oneui.dividerbuttonlayout.DividerButtonLayout
+import com.google.android.material.oneui.floatingactioncontainer.FloatingAware
+import com.google.android.material.oneui.floatingactioncontainer.FloatingToolbarLayout
 
 fun Context.dp(n: Int) = (resources.displayMetrics.density * n + 0.5f).toInt()
 private val appIcons = HashMap<String, Drawable?>()
@@ -53,6 +57,33 @@ abstract class Screen : AppCompatActivity() {
     protected lateinit var scroll: NestedScrollView
     /** Holds the floating tabs or a save bar. Empty on other screens. */
     protected lateinit var bottom: FrameLayout
+    private lateinit var appBar: AppBarLayout
+    protected lateinit var floating: FloatingToolbarLayout
+    private var large = true
+    private lateinit var smallTitle: TextView
+    private var touchY = 0f
+    private var resting = 0
+    private val settle = Runnable { settle() }
+
+    /** SESL can leave the large title shut after a quick swipe back to the top, so this opens it once a downward swipe has come to rest there. */
+    override fun dispatchTouchEvent(e: MotionEvent): Boolean {
+        val handled = super.dispatchTouchEvent(e)
+        when (e.actionMasked) {
+            MotionEvent.ACTION_DOWN -> { touchY = e.rawY; appBar.removeCallbacks(settle) }
+            MotionEvent.ACTION_UP -> if (e.rawY - touchY > dp(24)) { resting = 0; appBar.postDelayed(settle, 32) }
+        }
+        return handled
+    }
+
+    private fun settle() {
+        val at = appBar.top to scroll.scrollY
+        if (at == lastAt) resting++ else resting = 0
+        lastAt = at
+        if (resting < 2) appBar.postDelayed(settle, 32)
+        else if (appBar.top < 0 && !scroll.canScrollVertically(-1)) appBar.setExpanded(true, true)
+    }
+    private var lastAt = 0 to 0
+
     /** What scrolls under the title. */
     protected open val scroller: ViewGroup get() = scroll
     private lateinit var collapsing: CollapsingToolbarLayout
@@ -70,6 +101,9 @@ abstract class Screen : AppCompatActivity() {
         scroll = findViewById(R.id.scroll)
         bottom = findViewById(R.id.bottom)
         collapsing = findViewById(R.id.collapsing)
+        appBar = findViewById(R.id.app_bar)
+        floating = findViewById(R.id.floating)
+        floating.setNestedScrollView(scroll)
         ViewCompat.setOnApplyWindowInsetsListener(findViewById(R.id.root)) { v, insets ->
             val bars = insets.getInsets(WindowInsetsCompat.Type.systemBars() or WindowInsetsCompat.Type.displayCutout())
             val keyboard = insets.getInsets(WindowInsetsCompat.Type.ime())
@@ -83,8 +117,9 @@ abstract class Screen : AppCompatActivity() {
 
     protected fun title(text: String, back: Boolean = false) {
         collapsing.title = text
-        toolbar.title = text
         setTitle(text)
+        if (large) toolbar.title = text else smallTitle.text = text
+        if (!large && !back) floating.addHideToolbarItemBackground(FloatingAware.PositionType.START_FIRST)
         if (back) {
             toolbar.setNavigationIcon(androidx.appcompat.R.drawable.sesl_ic_ab_back_light)
             toolbar.navigationContentDescription = "Back"
@@ -94,12 +129,26 @@ abstract class Screen : AppCompatActivity() {
 
     /** A small, fixed title for pages where people work through a form or a list. */
     protected fun compact() {
-        val bar = findViewById<AppBarLayout>(R.id.app_bar)
+        large = false
+        // SESL hides the toolbar's own title on a header this short, so this one fades with the header. Only the buttons get pills, not this.
+        smallTitle = TextView(this).apply {
+            textSize = 21f
+            maxLines = 1
+            ellipsize = TextUtils.TruncateAt.END
+            setTextColor(themeColor(android.R.attr.textColorPrimary))
+            typeface = Typeface.create(Typeface.create("sec", Typeface.NORMAL), 700, false)
+            setPadding(dp(8), 0, dp(8), 0)
+            ViewCompat.setAccessibilityHeading(this, true)
+        }
+        toolbar.addView(smallTitle, Toolbar.LayoutParams(-2, -2, Gravity.CENTER_VERTICAL or Gravity.START))
+        floating.addHideToolbarItemBackground(FloatingAware.PositionType.START_SECOND)
         collapsing.isTitleEnabled = false
-        val size = obtainStyledAttributes(intArrayOf(androidx.appcompat.R.attr.actionBarSize)).run { getDimensionPixelSize(0, dp(56)).also { recycle() } }
-        bar.seslSetCustomHeight(size)
+        val size = obtainStyledAttributes(intArrayOf(androidx.appcompat.R.attr.actionBarSize)).run { getDimensionPixelSize(0, dp(56)).also { recycle() } } + dp(8)
+        appBar.seslSetCustomHeight(size)
+        appBar.seslSetCollapsedHeight(size.toFloat())
+        appBar.addOnOffsetChangedListener(AppBarLayout.OnOffsetChangedListener { bar, y -> smallTitle.alpha = (1f + 2f * y / bar.height.coerceAtLeast(1)).coerceIn(0f, 1f) })
         (collapsing.layoutParams as AppBarLayout.LayoutParams).scrollFlags = 0
-        bar.setExpanded(false, false)
+        appBar.setExpanded(false, false)
     }
 
     /** Content fades out behind whatever floats at the bottom instead of being cut off by it. */
@@ -109,12 +158,13 @@ abstract class Screen : AppCompatActivity() {
     }
 
     /** One UI 9's floating pill of text buttons. */
-    protected fun buttons(layout: Int, onClick: (Int) -> Unit) {
+    protected fun buttons(layout: Int, onClick: (Int) -> Unit): DividerButtonLayout {
         fadeBottom()
         layoutInflater.inflate(layout, bottom)
         val pill = bottom.getChildAt(bottom.childCount - 1) as DividerButtonLayout
         if (!pill.isBlurApplied()) pill.setBackgroundResource(R.drawable.tabs_solid)
         pill.setOnMenuItemClickListener { onClick(it.itemId); true }
+        return pill
     }
 
     /** Adds a search icon that opens a field in the title bar. */
@@ -131,7 +181,7 @@ abstract class Screen : AppCompatActivity() {
 
     protected fun toTop() {
         scroll.scrollTo(0, 0)
-        findViewById<AppBarLayout>(R.id.app_bar).setExpanded(true, false)
+        appBar.setExpanded(true, false)
     }
 
     /** Heading above a card. */
@@ -144,6 +194,16 @@ abstract class Screen : AppCompatActivity() {
         ViewCompat.setAccessibilityHeading(this, true)
     })
 
+    /** A large heading for a part of a form. */
+    private fun heading(text: String) = content.addView(TextView(this).apply {
+        this.text = text
+        textSize = 26f
+        setTextColor(themeColor(android.R.attr.textColorPrimary))
+        typeface = Typeface.create(Typeface.create("sec", Typeface.NORMAL), 600, false)
+        setPadding(dp(22), dp(if (content.childCount == 0) 12 else 44), dp(22), dp(12))
+        ViewCompat.setAccessibilityHeading(this, true)
+    })
+
     protected fun note(text: String) = content.addView(TextView(this).apply {
         this.text = text
         textSize = 14f
@@ -152,8 +212,8 @@ abstract class Screen : AppCompatActivity() {
     })
 
     protected fun card(header: String = "", fill: Card.() -> Unit) {
+        if (header.isNotEmpty()) heading(header)
         val card = Card(this)
-        if (header.isNotEmpty()) card.header(header)
         content.addView(card, LinearLayout.LayoutParams(-1, -2).apply { topMargin = if (content.childCount == 0 || content.getChildAt(content.childCount - 1) is Card) dp(12) else 0 })
         card.fill()
     }
@@ -220,7 +280,7 @@ fun bind(v: ViewGroup, item: Item) {
         isVisible = item.icon != null
         if (item.icon != null) setImageResource(item.icon)
         setBackgroundResource(if (item.plain) 0 else if (item.active) R.drawable.tile_active else R.drawable.tile)
-        if (item.plain) imageTintList = ColorStateList.valueOf(context.themeColor(androidx.appcompat.R.attr.colorPrimary))
+        if (item.plain) imageTintList = ColorStateList.valueOf(context.getColor(R.color.add))
         if (item.image != null) {
             setImageDrawable(item.image)
             scaleType = ImageView.ScaleType.FIT_CENTER
@@ -274,20 +334,11 @@ class Card(context: Context) : LinearLayout(context) {
         checked: Boolean? = null, onCheck: ((Boolean) -> Unit)? = null, onRemove: (() -> Unit)? = null, onLong: (() -> Unit)? = null, onClick: (() -> Unit)? = null
     ) = row(Item(title, summary, icon, detail, status, active, null, false, checked, onCheck, onRemove, onLong, onClick))
 
-    fun header(text: String) = addView(TextView(context).apply {
-        this.text = text
-        textSize = 20f
-        typeface = Typeface.create(Typeface.create("sec", Typeface.NORMAL), 600, false)
-        setTextColor(context.themeColor(android.R.attr.textColorPrimary))
-        setPadding(context.dp(16), context.dp(18), context.dp(16), context.dp(4))
-        ViewCompat.setAccessibilityHeading(this, true)
-    })
-
     /** The last row of a list, for adding to it. */
-    fun add(title: String, summary: String = "", onClick: () -> Unit) = row(Item(title, summary, R.drawable.ic_add_circle, plain = true, onClick = onClick))
+    fun add(title: String, summary: String = "", onClick: () -> Unit) = row(Item(title, summary, R.drawable.ic_plus, plain = true, onClick = onClick))
 
     fun row(item: Item): ViewGroup {
-        if (childCount > 0 && getChildAt(childCount - 1) !is TextView) addView(View(context).apply { setBackgroundColor(context.themeColor(androidx.appcompat.R.attr.listDividerColor)) },
+        if (childCount > 0) addView(View(context).apply { setBackgroundColor(context.themeColor(androidx.appcompat.R.attr.listDividerColor)) },
             LayoutParams(-1, maxOf(1, context.dp(1) / 2)).apply { marginStart = context.dp(if (item.icon != null) 74 else 16); marginEnd = context.dp(16) })
         val v = inflate(context, R.layout.row, null) as ViewGroup
         bind(v, item)

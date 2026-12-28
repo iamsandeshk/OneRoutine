@@ -14,6 +14,7 @@
     <color name="tabs_solid">#FFFFFFFF</color>
     <color name="tabs_edge">#0D000000</color>
     <color name="tile">#0F000000</color>
+    <color name="add">#0FA35C</color>
     <color name="active">#1F3E72F0</color>
     <!--
         "sec" is Samsung's own system font, One UI Sans on current versions. SESL's defaults ask for older names.

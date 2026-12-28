@@ -8,12 +8,7 @@
         <com.google.android.material.appbar.CollapsingToolbarLayout
             android:id="@+id/collapsing" style="@style/LargeTitle"
             android:layout_width="match_parent" android:layout_height="match_parent"
-            app:layout_scrollFlags="scroll|exitUntilCollapsed|snap">
-
-            <androidx.appcompat.widget.Toolbar
-                android:id="@+id/toolbar" android:layout_width="match_parent" android:layout_height="?attr/actionBarSize"
-                app:layout_collapseMode="pin" />
-        </com.google.android.material.appbar.CollapsingToolbarLayout>
+            app:layout_scrollFlags="scroll|exitUntilCollapsed|snap" />
     </com.google.android.material.appbar.AppBarLayout>
 
     <androidx.core.widget.NestedScrollView
@@ -25,6 +20,15 @@
             android:id="@+id/content" android:layout_width="match_parent" android:layout_height="wrap_content"
             android:orientation="vertical" android:paddingHorizontal="10dp" android:paddingTop="4dp" android:paddingBottom="24dp" />
     </androidx.core.widget.NestedScrollView>
+
+    <!-- Stays on screen when the title scrolls away, as floating buttons. Their pills fade in only then. -->
+    <com.google.android.material.oneui.floatingactioncontainer.FloatingToolbarLayout
+        android:id="@+id/floating" android:layout_width="match_parent" android:layout_height="wrap_content" app:layout_anchor="@id/app_bar"
+        app:showFloatingItemBackground="false">
+
+        <androidx.appcompat.widget.Toolbar
+            android:id="@+id/toolbar" android:layout_width="match_parent" android:layout_height="wrap_content" />
+    </com.google.android.material.oneui.floatingactioncontainer.FloatingToolbarLayout>
 
     <FrameLayout
         android:id="@+id/bottom" android:layout_width="match_parent" android:layout_height="wrap_content"

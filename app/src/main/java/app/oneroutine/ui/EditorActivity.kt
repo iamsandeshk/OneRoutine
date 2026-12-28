@@ -27,6 +27,7 @@ import androidx.appcompat.widget.SeslSeekBar
 import androidx.picker.app.SeslTimePickerDialog
 import app.oneroutine.R
 import app.oneroutine.core.*
+import com.google.android.material.oneui.dividerbuttonlayout.DividerButtonLayout
 import app.oneroutine.device.Live
 import app.oneroutine.device.Needs
 import app.oneroutine.device.NfcActivity
@@ -41,6 +42,7 @@ class EditorActivity : Screen() {
     private var section = 0
     private var index = -1
     private var kind = ""
+    private lateinit var pill: DividerButtonLayout
 
     private val catalog = registerForActivityResult(ActivityResultContracts.StartActivityForResult()) { result ->
         result.data?.getStringExtra(CatalogActivity.PICKED)?.let { setUp(section, -1, it) }
@@ -73,8 +75,9 @@ class EditorActivity : Screen() {
         index = b?.getInt("index") ?: -1
         kind = b?.getString("kind").orEmpty()
         val what = if (r.rule) "rule" else "routine"
-        title(if (saved != null) "Edit $what" else "Add $what", back = true)
-        buttons(R.layout.save_bar) { if (it == R.id.save) save() else leave() }
+        // No back button: Cancel and Save are the ways out, as in Modes and Routines.
+        title(if (saved != null) "Edit $what" else "Create $what")
+        pill = buttons(R.layout.save_bar) { if (it == R.id.save) save() else leave() }
         onBackPressedDispatcher.addCallback(this) { leave() }
         draw()
         content.enter()
@@ -132,6 +135,8 @@ class EditorActivity : Screen() {
         val at = scroll.scrollY
         content.removeAllViews()
         if (r.rule) drawRule() else drawRoutine()
+        // Greyed out until there is something to save. Smaller problems are explained when it is tapped.
+        pill.getMenu().findItem(R.id.save).isEnabled = (r.actions.isNotEmpty() || r.limit > 0) && (!r.rule || r.conditions.isNotEmpty())
         scroll.post { scroll.scrollTo(0, at) }
     }
 
@@ -175,7 +180,7 @@ class EditorActivity : Screen() {
                     onRemove = { change { it.copy(conditions = it.conditions.filterIndexed { n, _ -> n != i }) } },
                     onLong = { conditionMenu(i, c) }) { conditionMenu(i, c) }
             }
-            if (r.conditions.size < Rules.MAX_ITEMS) add("Add what will start this routine", if (r.conditions.isEmpty()) "Leave empty to start it by hand" else "") { pick(0) }
+            if (r.conditions.size < Rules.MAX_ITEMS) add("Add what will trigger this routine", if (r.conditions.isEmpty()) "Leave empty to start it by hand" else "") { pick(0) }
         }
         actionCard(1, "Then", "Add what this routine will do")
         endCard("When it ends", "Settings you change yourself while it's on are left alone")
@@ -196,7 +201,7 @@ class EditorActivity : Screen() {
             val options = listOf(1, 5, 15, 30, 60, 120, 240, 480, 0)
             choose("Stay on for", options.map { if (it == 0) "Until I stop it" else Rules.minutes(it) }, options.indexOf(r.duration)) { i -> change { it.copy(duration = options[i]) } }
         })
-        actionRows(2, "Add something else to do")
+        actionRows(2, if (r.rule) "Add what happens when it closes" else "Add what happens when it ends")
     }
     private fun actionCard(s: Int, header: String, add: String) = card(header) { actionRows(s, add) }
     private fun Card.actionRows(s: Int, add: String) {

@@ -132,6 +132,20 @@ class ScreensTest {
         assertEquals("Plugged in", saved.name); assertEquals(Kind.CHARGING.icon, saved.icon)
         assertTrue(Store(context).drafts().isEmpty())
     }
+    @Test fun smallTitlesStayVisible() {
+        val r = Intent(context, EditorActivity::class.java).putExtra(EditorActivity.ROUTINE, Codec.encodeRoutines(listOf(Routine())))
+        open(EditorActivity::class.java, "new-routine", r) { a ->
+            assertTrue("Create routine" in texts(a.findViewById(R.id.toolbar)))
+            assertNull(a.findViewById<Toolbar>(R.id.toolbar).navigationIcon)
+            assertFalse("nothing to save yet", a.findViewById<View>(R.id.save).isEnabled)
+        }
+        open(CatalogActivity::class.java, "conditions-after-search") { a ->
+            val search = a.findViewById<Toolbar>(R.id.toolbar).menu.findItem(R.id.search)
+            search.expandActionView(); shadowOf(Looper.getMainLooper()).idleFor(1, TimeUnit.SECONDS); search.collapseActionView()
+            shadowOf(Looper.getMainLooper()).idleFor(1, TimeUnit.SECONDS)
+            assertTrue("Add condition" in texts(a.findViewById(R.id.toolbar)))
+        }
+    }
     @Test fun draftsExpireAfter48Hours() {
         val s = Store(context); val hour = 3_600_000L; val r = Routine(name = "D")
         s.keepDraft(r, 0); s.keepDraft(r, 40 * hour)
@@ -148,6 +162,7 @@ class ScreensTest {
         }
     }
     @Test @Config(qualifiers = "+night") fun newRule() = open(EditorActivity::class.java, "new-rule-dark", Intent(context, EditorActivity::class.java).putExtra(EditorActivity.ROUTINE, Codec.encodeRoutines(listOf(Routine.rule()))))
+    @Test @Config(qualifiers = "+night") fun newRoutine() = open(EditorActivity::class.java, "new-routine-dark", Intent(context, EditorActivity::class.java).putExtra(EditorActivity.ROUTINE, Codec.encodeRoutines(listOf(Routine()))))
     @Test fun appPicker() {
         val pm = shadowOf(context.packageManager)
         for ((n, id) in listOf("Maps" to R.drawable.ic_place, "Camera" to R.drawable.ic_camera, "YouTube" to R.drawable.ic_movie, "Books" to R.drawable.ic_book)) {
