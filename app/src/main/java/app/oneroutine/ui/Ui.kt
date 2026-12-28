@@ -1,12 +1,17 @@
 package app.oneroutine.ui
 
 import android.content.Context
+import android.content.res.ColorStateList
+import android.graphics.Typeface
 import android.graphics.drawable.Drawable
+import android.graphics.drawable.GradientDrawable
 import android.os.Bundle
 import android.text.InputType
 import android.view.Gravity
 import android.view.View
 import android.view.ViewGroup
+import android.view.animation.Interpolator
+import android.view.animation.OvershootInterpolator
 import android.widget.EditText
 import android.widget.FrameLayout
 import android.widget.ImageButton
@@ -15,11 +20,14 @@ import android.widget.LinearLayout
 import android.widget.TextView
 import android.widget.Toast
 import androidx.activity.enableEdgeToEdge
+import androidx.appcompat.animation.SeslAnimationUtils
 import androidx.appcompat.app.AlertDialog
 import androidx.appcompat.app.AppCompatActivity
 import androidx.appcompat.app.AppCompatDelegate
+import androidx.appcompat.widget.SearchView
 import androidx.appcompat.widget.SwitchCompat
 import androidx.appcompat.widget.Toolbar
+import androidx.core.graphics.ColorUtils
 import androidx.core.view.ViewCompat
 import androidx.core.view.WindowInsetsCompat
 import androidx.core.view.isVisible
@@ -29,6 +37,7 @@ import app.oneroutine.R
 import app.oneroutine.device.Store
 import com.google.android.material.appbar.AppBarLayout
 import com.google.android.material.appbar.CollapsingToolbarLayout
+import com.google.android.material.oneui.dividerbuttonlayout.DividerButtonLayout
 
 fun Context.dp(n: Int) = (resources.displayMetrics.density * n + 0.5f).toInt()
 private val appIcons = HashMap<String, Drawable?>()
@@ -44,6 +53,8 @@ abstract class Screen : AppCompatActivity() {
     protected lateinit var scroll: NestedScrollView
     /** Holds the floating tabs or a save bar. Empty on other screens. */
     protected lateinit var bottom: FrameLayout
+    /** What scrolls under the title. */
+    protected open val scroller: ViewGroup get() = scroll
     private lateinit var collapsing: CollapsingToolbarLayout
 
     override fun onCreate(b: Bundle?) {
@@ -67,7 +78,7 @@ abstract class Screen : AppCompatActivity() {
             WindowInsetsCompat.CONSUMED
         }
         // Lets the last card scroll clear of whatever floats at the bottom.
-        bottom.addOnLayoutChangeListener { v, _, _, _, _, _, _, _, _ -> if (scroll.paddingBottom != v.height) scroll.post { scroll.updatePadding(bottom = v.height) } }
+        bottom.addOnLayoutChangeListener { v, _, _, _, _, _, _, _, _ -> if (scroller.paddingBottom != v.height) scroller.post { scroller.updatePadding(bottom = v.height) } }
     }
 
     protected fun title(text: String, back: Boolean = false) {
@@ -79,6 +90,43 @@ abstract class Screen : AppCompatActivity() {
             toolbar.navigationContentDescription = "Back"
             toolbar.setNavigationOnClickListener { onBackPressedDispatcher.onBackPressed() }
         }
+    }
+
+    /** A small, fixed title for pages where people work through a form or a list. */
+    protected fun compact() {
+        val bar = findViewById<AppBarLayout>(R.id.app_bar)
+        collapsing.isTitleEnabled = false
+        val size = obtainStyledAttributes(intArrayOf(androidx.appcompat.R.attr.actionBarSize)).run { getDimensionPixelSize(0, dp(56)).also { recycle() } }
+        bar.seslSetCustomHeight(size)
+        (collapsing.layoutParams as AppBarLayout.LayoutParams).scrollFlags = 0
+        bar.setExpanded(false, false)
+    }
+
+    /** Content fades out behind whatever floats at the bottom instead of being cut off by it. */
+    protected fun fadeBottom() {
+        val page = getColor(R.color.page)
+        bottom.background = GradientDrawable(GradientDrawable.Orientation.BOTTOM_TOP, intArrayOf(page, ColorUtils.setAlphaComponent(page, 200), ColorUtils.setAlphaComponent(page, 0)))
+    }
+
+    /** One UI 9's floating pill of text buttons. */
+    protected fun buttons(layout: Int, onClick: (Int) -> Unit) {
+        fadeBottom()
+        layoutInflater.inflate(layout, bottom)
+        val pill = bottom.getChildAt(bottom.childCount - 1) as DividerButtonLayout
+        if (!pill.isBlurApplied()) pill.setBackgroundResource(R.drawable.tabs_solid)
+        pill.setOnMenuItemClickListener { onClick(it.itemId); true }
+    }
+
+    /** Adds a search icon that opens a field in the title bar. */
+    protected fun searchable(hint: String, change: (String) -> Unit) {
+        toolbar.inflateMenu(R.menu.search)
+        val field = toolbar.menu.findItem(R.id.search).actionView as SearchView
+        field.maxWidth = Int.MAX_VALUE
+        field.queryHint = hint
+        field.setOnQueryTextListener(object : SearchView.OnQueryTextListener {
+            override fun onQueryTextSubmit(q: String): Boolean { field.clearFocus(); return true }
+            override fun onQueryTextChange(q: String): Boolean { change(q.trim()); return true }
+        })
     }
 
     protected fun toTop() {
@@ -103,14 +151,16 @@ abstract class Screen : AppCompatActivity() {
         setPadding(dp(16), dp(10), dp(16), dp(6))
     })
 
-    protected fun card(fill: Card.() -> Unit) {
+    protected fun card(header: String = "", fill: Card.() -> Unit) {
         val card = Card(this)
+        if (header.isNotEmpty()) card.header(header)
         content.addView(card, LinearLayout.LayoutParams(-1, -2).apply { topMargin = if (content.childCount == 0 || content.getChildAt(content.childCount - 1) is Card) dp(12) else 0 })
         card.fill()
     }
 
     /** Tiles of equal height side by side, two across on a phone and more on wider screens. */
-    protected fun grid(items: List<Item>) {
+    protected fun grid(items: List<Item>): List<ViewGroup> {
+        val views = mutableListOf<ViewGroup>()
         val columns = maxOf(2, resources.configuration.screenWidthDp / 200)
         for (group in items.chunked(columns)) {
             val line = LinearLayout(this)
@@ -118,10 +168,11 @@ abstract class Screen : AppCompatActivity() {
                 val params = LinearLayout.LayoutParams(0, -1, 1f).apply { if (i > 0) marginStart = dp(10) }
                 val item = group.getOrNull(i)
                 if (item == null) line.addView(View(this), params)
-                else line.addView((layoutInflater.inflate(R.layout.tile, line, false) as ViewGroup).also { it.clipToOutline = true; bind(it, item) }, params)
+                else line.addView((layoutInflater.inflate(R.layout.tile, line, false) as ViewGroup).also { it.clipToOutline = true; bind(it, item); views += it }, params)
             }
             content.addView(line, LinearLayout.LayoutParams(-1, -2).apply { topMargin = dp(10) })
         }
+        return views
     }
 
     protected fun dialog(title: String, view: View? = null): AlertDialog.Builder = AlertDialog.Builder(this).setTitle(title).apply {
@@ -156,19 +207,20 @@ fun Context.themeColor(attr: Int): Int {
     return a.getColor(0, 0).also { a.recycle() }
 }
 
-/** What a row or a tile shows. [image] is an app's own icon and replaces [icon]. */
+/** What a row or a tile shows. [image] is an app's own icon and replaces [icon]. [plain] is for rows that add something. */
 class Item(
     val title: String, val summary: String = "", val icon: Int? = null, val detail: String = "", val status: String = "", val active: Boolean = false,
-    val image: Drawable? = null, val checked: Boolean? = null, val onCheck: ((Boolean) -> Unit)? = null, val onRemove: (() -> Unit)? = null, val onLong: (() -> Unit)? = null, val onClick: (() -> Unit)? = null
+    val image: Drawable? = null, val plain: Boolean = false, val checked: Boolean? = null, val onCheck: ((Boolean) -> Unit)? = null, val onRemove: (() -> Unit)? = null, val onLong: (() -> Unit)? = null, val onClick: (() -> Unit)? = null
 )
 
-private fun bind(v: ViewGroup, item: Item) {
+fun bind(v: ViewGroup, item: Item) {
     fun text(id: Int, s: String) = v.findViewById<TextView>(id).run { text = s; isVisible = s.isNotBlank() }
     text(R.id.row_title, item.title); text(R.id.summary, item.summary); text(R.id.detail, item.detail); text(R.id.status, item.status)
     v.findViewById<ImageView>(R.id.icon).run {
         isVisible = item.icon != null
         if (item.icon != null) setImageResource(item.icon)
-        if (item.active) setBackgroundResource(R.drawable.tile_active)
+        setBackgroundResource(if (item.plain) 0 else if (item.active) R.drawable.tile_active else R.drawable.tile)
+        if (item.plain) imageTintList = ColorStateList.valueOf(context.themeColor(androidx.appcompat.R.attr.colorPrimary))
         if (item.image != null) {
             setImageDrawable(item.image)
             scaleType = ImageView.ScaleType.FIT_CENTER
@@ -181,13 +233,32 @@ private fun bind(v: ViewGroup, item: Item) {
     toggle.isVisible = item.checked != null
     toggle.isSaveEnabled = false // Rows share ids, so saved state would leak from one switch to another.
     if (item.checked != null) {
-        toggle.isChecked = item.checked
+        toggle.setOnCheckedChangeListener(null)
+        // Setting it again while the thumb is still sliding would make it jump.
+        if (toggle.isChecked != item.checked) toggle.isChecked = item.checked
         toggle.contentDescription = item.title
         toggle.setOnCheckedChangeListener { _, on -> item.onCheck?.invoke(on) }
     }
     val click = item.onClick ?: item.checked?.let { { toggle.toggle() } }
     if (click != null) v.setOnClickListener { click() }
     if (item.onLong != null) v.setOnLongClickListener { item.onLong.invoke(); true }
+}
+
+/** The curve One UI uses for most movement. */
+private val glide: Interpolator get() = SeslAnimationUtils.SINE_IN_OUT_80
+
+/** Brings a view in with a short rise and fade. */
+fun View.enter(rise: Int = 16) {
+    animate().cancel()
+    alpha = 0f; translationY = context.dp(rise).toFloat()
+    animate().alpha(1f).translationY(0f).setDuration(300).setInterpolator(glide).start()
+}
+
+/** A small bounce to confirm that something changed. */
+fun View.pop() {
+    animate().cancel()
+    scaleX = 0.8f; scaleY = 0.8f
+    animate().scaleX(1f).scaleY(1f).setDuration(350).setInterpolator(OvershootInterpolator(2f)).start()
 }
 
 /** A rounded group of rows separated by hairlines. */
@@ -201,10 +272,22 @@ class Card(context: Context) : LinearLayout(context) {
     fun row(
         title: String, summary: String = "", icon: Int? = null, detail: String = "", status: String = "", active: Boolean = false,
         checked: Boolean? = null, onCheck: ((Boolean) -> Unit)? = null, onRemove: (() -> Unit)? = null, onLong: (() -> Unit)? = null, onClick: (() -> Unit)? = null
-    ) = row(Item(title, summary, icon, detail, status, active, null, checked, onCheck, onRemove, onLong, onClick))
+    ) = row(Item(title, summary, icon, detail, status, active, null, false, checked, onCheck, onRemove, onLong, onClick))
 
-    fun row(item: Item) {
-        if (childCount > 0) addView(View(context).apply { setBackgroundColor(context.themeColor(androidx.appcompat.R.attr.listDividerColor)) },
+    fun header(text: String) = addView(TextView(context).apply {
+        this.text = text
+        textSize = 20f
+        typeface = Typeface.create(Typeface.create("sec", Typeface.NORMAL), 600, false)
+        setTextColor(context.themeColor(android.R.attr.textColorPrimary))
+        setPadding(context.dp(16), context.dp(18), context.dp(16), context.dp(4))
+        ViewCompat.setAccessibilityHeading(this, true)
+    })
+
+    /** The last row of a list, for adding to it. */
+    fun add(title: String, summary: String = "", onClick: () -> Unit) = row(Item(title, summary, R.drawable.ic_add_circle, plain = true, onClick = onClick))
+
+    fun row(item: Item): ViewGroup {
+        if (childCount > 0 && getChildAt(childCount - 1) !is TextView) addView(View(context).apply { setBackgroundColor(context.themeColor(androidx.appcompat.R.attr.listDividerColor)) },
             LayoutParams(-1, maxOf(1, context.dp(1) / 2)).apply { marginStart = context.dp(if (item.icon != null) 74 else 16); marginEnd = context.dp(16) })
         val v = inflate(context, R.layout.row, null) as ViewGroup
         bind(v, item)
@@ -215,5 +298,6 @@ class Card(context: Context) : LinearLayout(context) {
         }
         if (!v.hasOnClickListeners()) v.background = null
         addView(v, LayoutParams(-1, -2))
+        return v
     }
 }

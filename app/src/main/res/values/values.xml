@@ -3,6 +3,8 @@
     <string name="settings">Settings</string>
     <string name="search">Search</string>
     <string name="view">Grid view</string>
+    <string name="save">Save</string>
+    <string name="done">Done</string>
     <string name="add_routine">Add routine</string>
     <color name="launcher">#3E72F0</color>
     <!-- One UI puts white cards on a grey page. -->

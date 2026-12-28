@@ -1,6 +1,4 @@
-<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
-    android:layout_width="match_parent" android:layout_height="wrap_content" android:background="@color/page"
-    android:orientation="horizontal" android:paddingHorizontal="16dp" android:paddingVertical="6dp">
-    <Button android:id="@+id/cancel" style="?attr/borderlessButtonStyle" android:layout_width="0dp" android:layout_height="48dp" android:layout_weight="1" android:text="@android:string/cancel" />
-    <Button android:id="@+id/save" style="?attr/borderlessButtonStyle" android:layout_width="0dp" android:layout_height="48dp" android:layout_weight="1" android:text="Save" android:textColor="?attr/colorPrimary" />
-</LinearLayout>
+<com.google.android.material.oneui.dividerbuttonlayout.DividerButtonLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:app="http://schemas.android.com/apk/res-auto"
+    android:layout_width="wrap_content" android:layout_height="wrap_content" android:layout_gravity="center_horizontal|bottom"
+    android:layout_marginTop="28dp" android:layout_marginBottom="12dp" app:menu="@menu/save_bar" app:seslApplyBlur="true" />

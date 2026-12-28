@@ -13,11 +13,11 @@ val Templates: List<Pair<String, List<Routine>>> = listOf(
             actions = listOf(Action(Act.OPEN_APP, "com.google.android.apps.maps", "Maps"), Action(Act.PLAYER, "play")))
     ),
     "Rules for apps" to listOf(
-        Routine.rule("YouTube", "movie", listOf("com.google.android.youtube" to "YouTube"), listOf(Action(Act.BRIGHTNESS, "80"), Action(Act.ROTATE, "on"))),
-        Routine.rule("Instagram", "camera", listOf("com.instagram.android" to "Instagram"), listOf(Action(Act.MEDIA, "20")), limit = 15),
+        Routine.rule("YouTube", "apps", listOf("com.google.android.youtube" to "YouTube"), listOf(Action(Act.BRIGHTNESS, "80"), Action(Act.ROTATE, "on"))),
+        Routine.rule("Instagram", "apps", listOf("com.instagram.android" to "Instagram"), listOf(Action(Act.MEDIA, "20")), limit = 15),
         Routine.rule("Reading apps", "book", actions = listOf(Action(Act.BRIGHTNESS, "25"), Action(Act.DND))),
         Routine.rule("Games", "game", actions = listOf(Action(Act.BRIGHTNESS, "90"), Action(Act.DND))),
-        Routine.rule("Google Maps", "place", listOf("com.google.android.apps.maps" to "Google Maps"), listOf(Action(Act.BRIGHTNESS, "100"), Action(Act.AWAKE)))
+        Routine.rule("Google Maps", "apps", listOf("com.google.android.apps.maps" to "Google Maps"), listOf(Action(Act.BRIGHTNESS, "100"), Action(Act.AWAKE)))
     ),
     "Every day" to listOf(
         Routine(name = "Good morning", icon = "brightness", conditions = listOf(Condition(Kind.AT, "07:00"), Condition(Kind.DAYS)), restore = false,

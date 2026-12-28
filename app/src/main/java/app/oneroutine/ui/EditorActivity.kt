@@ -24,11 +24,9 @@ import androidx.activity.addCallback
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.appcompat.app.AlertDialog
 import androidx.appcompat.widget.SeslSeekBar
-import androidx.core.widget.doAfterTextChanged
 import androidx.picker.app.SeslTimePickerDialog
 import app.oneroutine.R
 import app.oneroutine.core.*
-import app.oneroutine.device.Hub
 import app.oneroutine.device.Live
 import app.oneroutine.device.Needs
 import app.oneroutine.device.NfcActivity
@@ -39,44 +37,56 @@ import java.util.UUID
 class EditorActivity : Screen() {
     private lateinit var original: Routine
     private lateinit var r: Routine
-    private var section = 0 // Where the catalogue result goes: 0 if, 1 then, 2 when it ends.
-    private var shortcut: ((String, String) -> Unit)? = null
+    // What a picker on another page is filling in: 0 if, 1 then, 2 when it ends; the row, or -1 for a new one; and what it holds.
+    private var section = 0
+    private var index = -1
+    private var kind = ""
 
     private val catalog = registerForActivityResult(ActivityResultContracts.StartActivityForResult()) { result ->
-        val id = result.data?.getStringExtra(CatalogActivity.PICKED) ?: return@registerForActivityResult
-        if (section == 0) {
-            val c = Condition(Kind.valueOf(id))
-            configure(c.kind.title, c.kind.input, c.value, Rules.choices(c.kind)) { v, l -> change { it.copy(conditions = it.conditions + c.copy(value = v, label = l)) }; request(c.kind.need) }
-        } else {
-            val a = Action(Act.valueOf(id))
-            configure(a.act.title, a.act.input, a.value, Rules.choices(a.act)) { v, l -> setActions(section, actions(section) + a.copy(value = v, label = l)); request(a.act.need) }
-        }
+        result.data?.getStringExtra(CatalogActivity.PICKED)?.let { setUp(section, -1, it) }
     }
-
+    private val appPicker = registerForActivityResult(ActivityResultContracts.StartActivityForResult()) { result ->
+        val ids = result.data?.getStringArrayListExtra(AppPickerActivity.SELECTED) ?: return@registerForActivityResult
+        val labels = result.data?.getStringArrayListExtra(AppPickerActivity.LABELS).orEmpty()
+        if (kind == APPS) { change { it.copy(conditions = ids.zip(labels) { id, l -> Condition(Kind.APP, id, l) }) }; if (ids.isNotEmpty()) request(Need.USAGE) }
+        else if (ids.isNotEmpty()) place(ids[0], labels[0])
+    }
     private val shortcutPicker = registerForActivityResult(ActivityResultContracts.StartActivityForResult()) { result ->
         @Suppress("DEPRECATION") val target = result.data?.getParcelableExtra<Intent>(Intent.EXTRA_SHORTCUT_INTENT)
         @Suppress("DEPRECATION") val name = result.data?.getStringExtra(Intent.EXTRA_SHORTCUT_NAME)
-        if (target != null) shortcut?.invoke(target.toUri(Intent.URI_INTENT_SCHEME), name ?: "shortcut")
+        if (target != null) place(target.toUri(Intent.URI_INTENT_SCHEME), name ?: "shortcut")
         else if (result.resultCode == RESULT_OK) toast("This app doesn't let others run its shortcuts")
+    }
+    private val namePage = registerForActivityResult(ActivityResultContracts.StartActivityForResult()) { result ->
+        result.data?.getStringExtra(NameActivity.ROUTINE)?.let { r = Codec.routines(it).single() }
     }
 
     override fun onCreate(b: Bundle?) {
         super.onCreate(b)
-        original = Codec.routines(intent.getStringExtra(ROUTINE)!!).single()
-        r = b?.getString("draft")?.let { Codec.routines(it).single() } ?: original
+        compact()
+        val given = Codec.routines(intent.getStringExtra(ROUTINE)!!).single()
+        val saved = store.routines.find { it.id == given.id }
+        // A draft is compared with what is saved, or with an empty page, so that it stays a draft until it is saved.
+        original = if (!intent.getBooleanExtra(DRAFT, false)) given else saved ?: (if (given.rule) Routine.rule() else Routine()).copy(id = given.id)
+        r = b?.getString("draft")?.let { Codec.routines(it).single() } ?: given
         section = b?.getInt("section") ?: 0
+        index = b?.getInt("index") ?: -1
+        kind = b?.getString("kind").orEmpty()
         val what = if (r.rule) "rule" else "routine"
-        title(if (store.routines.any { it.id == r.id }) "Edit $what" else "Add $what", back = true)
-        layoutInflater.inflate(R.layout.save_bar, bottom)
-        findViewById<View>(R.id.cancel).setOnClickListener { leave() }
-        findViewById<View>(R.id.save).setOnClickListener { save() }
+        title(if (saved != null) "Edit $what" else "Add $what", back = true)
+        buttons(R.layout.save_bar) { if (it == R.id.save) save() else leave() }
         onBackPressedDispatcher.addCallback(this) { leave() }
         draw()
-        if (b == null && r.rule && r.conditions.isEmpty()) addApp()
+        content.enter()
     }
 
-    override fun onSaveInstanceState(out: Bundle) { super.onSaveInstanceState(out); out.putString("draft", Codec.encodeRoutines(listOf(r))); out.putInt("section", section) }
+    override fun onSaveInstanceState(out: Bundle) {
+        super.onSaveInstanceState(out)
+        out.putString("draft", Codec.encodeRoutines(listOf(r))); out.putInt("section", section); out.putInt("index", index); out.putString("kind", kind)
+    }
     override fun onResume() { super.onResume(); draw() }
+    /** Runs however the page is left, including switching apps, so work is never lost. */
+    override fun onPause() { super.onPause(); if (r == original) store.dropDraft(r.id) else store.keepDraft(r) }
 
     private fun change(f: (Routine) -> Routine) { r = f(r); draw() }
     private fun actions(s: Int) = if (s == 1) r.actions else r.endActions
@@ -87,18 +97,35 @@ class EditorActivity : Screen() {
     }
     private fun pick(s: Int) { section = s; catalog.launch(Intent(this, CatalogActivity::class.java).putExtra(CatalogActivity.CONDITIONS, s == 0)) }
 
+    /** Asks for the value of a condition or action named [id], new when [i] is -1. */
+    private fun setUp(s: Int, i: Int, id: String) {
+        section = s; index = i; kind = id
+        if (s == 0) Kind.valueOf(id).let { k -> configure(k.title, k.input, r.conditions.getOrNull(i)?.value ?: k.default, Rules.choices(k), ::place) }
+        else Act.valueOf(id).let { a -> configure(a.title, a.input, actions(s).getOrNull(i)?.value ?: a.default, Rules.choices(a), ::place) }
+    }
+
+    /** Puts the value where [setUp] said it belongs. */
+    private fun place(value: String, label: String) {
+        fun <T> List<T>.with(new: T) = if (index in indices) toMutableList().also { it[index] = new } else this + new
+        if (section == 0) {
+            val k = Kind.valueOf(kind)
+            change { it.copy(conditions = it.conditions.with(Condition(k, value, label, it.conditions.getOrNull(index)?.not ?: false))) }
+            request(k.need)
+        } else {
+            val a = Act.valueOf(kind)
+            setActions(section, actions(section).with(Action(a, value, label)))
+            request(a.need)
+        }
+    }
+
     private fun leave() {
-        if (r == original) return finish()
-        dialog("Save your changes?").setNeutralButton("Cancel", null).setNegativeButton("Discard") { _, _ -> finish() }.setPositiveButton("Save") { _, _ -> save() }.show()
+        if (r != original) toast("Kept in drafts for 48 hours")
+        finish()
     }
 
     private fun save() {
-        val done = r.copy(name = r.name.trim().ifEmpty { if (r.rule) Rules.ruleName(r) else "" })
-        Rules.problem(done)?.let { return toast(it) }
-        Hub.send(this, Signal.Edited(done.id), edit = {
-            check(routines.size < 100 || routines.any { it.id == done.id }) { "You can have up to 100 routines and rules" }
-            routines = if (routines.any { it.id == done.id }) routines.map { if (it.id == done.id) done else it } else routines + done
-        }) { error -> if (error == null) finish() else toast(error.message ?: "Couldn't save") }
+        Rules.contentProblem(r)?.let { return toast(it) }
+        namePage.launch(Intent(this, NameActivity::class.java).putExtra(NameActivity.ROUTINE, Codec.encodeRoutines(listOf(r))))
     }
 
     private fun draw() {
@@ -109,36 +136,25 @@ class EditorActivity : Screen() {
     }
 
     private fun drawRule() {
-        caption("When one of these is open")
-        card {
+        card("If") {
             r.conditions.forEachIndexed { i, c ->
-                row(Item(c.label.ifBlank { c.value }, icon = R.drawable.ic_apps, image = appIcon(c.value), status = missing(Need.USAGE), onClick = { request(Need.USAGE) },
+                row(Item(c.label.ifBlank { c.value }, "App is open", R.drawable.ic_apps, image = appIcon(c.value), status = missing(Need.USAGE), onClick = { if (missing(Need.USAGE).isEmpty()) chooseApps() else grant(Need.USAGE) },
                     onRemove = { change { it.copy(conditions = it.conditions.filterIndexed { n, _ -> n != i }) } }))
             }
-            if (r.conditions.size < Rules.MAX_ITEMS) row("Add app", icon = R.drawable.ic_add) { addApp() }
+            add(if (r.conditions.isEmpty()) "Add apps" else "Add or remove apps", if (r.conditions.isEmpty()) "This rule turns on when one of them is open" else "") { chooseApps() }
         }
-        caption("Use these settings")
-        actionCard(1, "Add setting or action")
+        actionCard(1, "Then", "Add what this rule will do")
         card {
             row("Daily time limit", if (r.limit == 0) "No limit" else "${Rules.minutes(r.limit)} a day" + if (r.conditions.size > 1) ", shared by these apps" else "",
-                status = if (r.limit == 0) "" else missing(Need.OVERLAY), onClick = { chooseLimit() })
+                R.drawable.ic_pick_hourglass, status = if (r.limit == 0) "" else missing(Need.OVERLAY)) { chooseLimit() }
         }
-        caption("When it closes")
-        if (r.actions.any { it.act.key != null }) card {
-            row("Put settings back", "Settings you change yourself while it's open are left alone", checked = r.restore, onCheck = { on -> change { it.copy(restore = on) } })
-        }
-        actionCard(2, "Add closing action")
-        caption("Name")
-        card {
-            row(r.name.ifBlank { Rules.ruleName(r).ifBlank { "Name" } }, "Tap to rename", if (r.conditions.size == 1) null else icon(r.icon)) { rename("Rule name") }
-            // A rule for one app shows that app's own icon.
-            if (r.conditions.size != 1) row("Icon", onClick = { chooseIcon() })
-        }
+        endCard("When the app closes", "Settings you change yourself while it's open are left alone")
     }
 
-    private fun addApp() = apps("Choose an app") { id, label ->
-        if (r.conditions.none { it.value == id }) change { it.copy(conditions = it.conditions + Condition(Kind.APP, id, label)) }
-        request(Need.USAGE)
+    private fun chooseApps() {
+        kind = APPS
+        appPicker.launch(Intent(this, AppPickerActivity::class.java).putStringArrayListExtra(AppPickerActivity.SELECTED, ArrayList(r.conditions.map { it.value }))
+            .putStringArrayListExtra(AppPickerActivity.LABELS, ArrayList(r.conditions.map { it.label.ifBlank { it.value } })))
     }
 
     private fun chooseLimit() {
@@ -149,18 +165,8 @@ class EditorActivity : Screen() {
         }
     }
 
-    private fun rename(title: String) = ask(title, r.name, "Name") { s -> if (s.length !in (if (r.rule) 0 else 1)..60) "Use 1 to 60 characters" else { change { it.copy(name = s) }; null } }
-
     private fun drawRoutine() {
-        card {
-            row(r.name.ifBlank { "Name" }, if (r.name.isBlank()) "Tap to name your routine" else "Tap to rename", icon(r.icon)) {
-                rename("Routine name")
-            }
-            row("Icon", onClick = { chooseIcon() })
-        }
-
-        caption("If")
-        card {
+        card("If") {
             if (r.conditions.size > 1) row(if (r.matchAll) "All of these are true" else "Any of these is true", "Tap to change", onClick = {
                 choose("Start when", listOf("All conditions are true", "Any condition is true"), if (r.matchAll) 0 else 1) { i -> change { it.copy(matchAll = i == 0) } }
             })
@@ -169,26 +175,12 @@ class EditorActivity : Screen() {
                     onRemove = { change { it.copy(conditions = it.conditions.filterIndexed { n, _ -> n != i }) } },
                     onLong = { conditionMenu(i, c) }) { conditionMenu(i, c) }
             }
-            if (r.conditions.size < Rules.MAX_ITEMS) row("Add condition", if (r.conditions.isEmpty()) "Leave empty to start this routine by hand" else "", R.drawable.ic_add) { pick(0) }
+            if (r.conditions.size < Rules.MAX_ITEMS) add("Add what will start this routine", if (r.conditions.isEmpty()) "Leave empty to start it by hand" else "") { pick(0) }
         }
-
-        caption("Then")
-        actionCard(1, "Add action")
-
-        caption("When it ends")
-        val restores = r.actions.any { it.act.key != null }
-        card {
-            if (restores) row("Put settings back", "Settings you change yourself while it's on are left alone", checked = r.restore, onCheck = { on -> change { it.copy(restore = on) } })
-            if (Rules.hasMoment(r)) row("Stay on for", if (r.duration == 0) "Until I stop it" else Rules.minutes(r.duration), onClick = {
-                val options = listOf(1, 5, 15, 30, 60, 120, 240, 480, 0)
-                choose("Stay on for", options.map { if (it == 0) "Until I stop it" else Rules.minutes(it) }, options.indexOf(r.duration)) { i -> change { it.copy(duration = options[i]) } }
-            })
-        }
-        actionCard(2, "Add closing action")
-
+        actionCard(1, "Then", "Add what this routine will do")
+        endCard("When it ends", "Settings you change yourself while it's on are left alone")
         if (r.conditions.isNotEmpty()) {
-            caption("Limits")
-            card {
+            card("Limits") {
                 row("Once a day at most", checked = r.oncePerDay, onCheck = { on -> r = r.copy(oncePerDay = on) })
                 row("Wait before starting again", if (r.cooldown == 0) "No wait" else Rules.minutes(r.cooldown), onClick = {
                     val options = listOf(0, 5, 15, 30, 60, 180, 720)
@@ -198,12 +190,21 @@ class EditorActivity : Screen() {
         }
     }
 
-    private fun actionCard(s: Int, add: String) = card {
+    private fun endCard(header: String, restoreNote: String) = card(header) {
+        if (r.actions.any { it.act.key != null }) row("Put settings back", restoreNote, checked = r.restore, onCheck = { on -> r = r.copy(restore = on) })
+        if (!r.rule && Rules.hasMoment(r)) row("Stay on for", if (r.duration == 0) "Until I stop it" else Rules.minutes(r.duration), onClick = {
+            val options = listOf(1, 5, 15, 30, 60, 120, 240, 480, 0)
+            choose("Stay on for", options.map { if (it == 0) "Until I stop it" else Rules.minutes(it) }, options.indexOf(r.duration)) { i -> change { it.copy(duration = options[i]) } }
+        })
+        actionRows(2, "Add something else to do")
+    }
+    private fun actionCard(s: Int, header: String, add: String) = card(header) { actionRows(s, add) }
+    private fun Card.actionRows(s: Int, add: String) {
         actions(s).forEachIndexed { i, a ->
             row(Rules.describe(a), if (a.act.input == Input.MULTILINE) a.value.replace("\n", ", ") else "", icon(a.act.icon), status = missing(a.act.need),
                 onRemove = { setActions(s, actions(s).filterIndexed { n, _ -> n != i }) }, onLong = { actionMenu(s, i, a) }) { edit(s, i, a) }
         }
-        if (actions(s).size < Rules.MAX_ITEMS) row(add, icon = R.drawable.ic_add) { pick(s) }
+        if (actions(s).size < Rules.MAX_ITEMS) add(add) { pick(s) }
     }
 
     private fun missing(n: Need?) = if (n == null || Needs.granted(this, n)) "" else "Needs ${n.title}"
@@ -211,7 +212,7 @@ class EditorActivity : Screen() {
     private fun conditionMenu(i: Int, c: Condition) {
         fun put(new: Condition) = change { it.copy(conditions = it.conditions.mapIndexed { n, old -> if (n == i) new else old }) }
         val items = mutableListOf<Pair<String, () -> Unit>>()
-        val change = { configure(c.kind.title, c.kind.input, c.value, Rules.choices(c.kind)) { v, l -> put(c.copy(value = v, label = l)) } }
+        val change = { setUp(0, i, c.kind.name) }
         if (c.kind.input != Input.NONE) items += "Change" to change
         if (!c.kind.moment) items += (if (c.not) "Require this to be true" else "Require this NOT to be true") to { put(c.copy(not = !c.not)) }
         if (missing(c.kind.need).isNotEmpty()) items += "Allow ${c.kind.need!!.title}" to { grant(c.kind.need) }
@@ -221,29 +222,16 @@ class EditorActivity : Screen() {
 
     private fun edit(s: Int, i: Int, a: Action) {
         if (missing(a.act.need).isNotEmpty() && Rules.valid(a)) return actionMenu(s, i, a)
-        if (a.act.input != Input.NONE) configure(a.act.title, a.act.input, a.value, Rules.choices(a.act)) { v, l -> replace(s, i, a.copy(value = v, label = l)) }
+        if (a.act.input != Input.NONE) setUp(s, i, a.act.name)
     }
-    private fun replace(s: Int, i: Int, a: Action) = setActions(s, actions(s).mapIndexed { n, old -> if (n == i) a else old })
 
     private fun actionMenu(s: Int, i: Int, a: Action) {
         val items = mutableListOf<Pair<String, () -> Unit>>()
-        if (a.act.input != Input.NONE) items += "Change" to { configure(a.act.title, a.act.input, a.value, Rules.choices(a.act)) { v, l -> replace(s, i, a.copy(value = v, label = l)) } }
+        if (a.act.input != Input.NONE) items += "Change" to { setUp(s, i, a.act.name) }
         if (i > 0) items += "Move up" to { setActions(s, actions(s).toMutableList().apply { add(i - 1, removeAt(i)) }) }
         if (i < actions(s).size - 1) items += "Move down" to { setActions(s, actions(s).toMutableList().apply { add(i + 1, removeAt(i)) }) }
         if (missing(a.act.need).isNotEmpty()) items += "Allow ${a.act.need!!.title}" to { grant(a.act.need) }
         if (items.isNotEmpty()) dialog(a.act.title).setItems(items.map { it.first }.toTypedArray()) { _, n -> items[n].second() }.show()
-    }
-
-    private fun chooseIcon() {
-        val names = Icons.keys.toList()
-        val grid = android.widget.GridLayout(this).apply { columnCount = 5 }
-        var d: AlertDialog? = null
-        for (n in names) grid.addView(android.widget.ImageButton(this).apply {
-            setImageResource(icon(n)); contentDescription = n
-            setBackgroundResource(if (n == r.icon) R.drawable.tile_active else android.R.color.transparent)
-            setOnClickListener { change { it.copy(icon = n) }; d?.dismiss() }
-        }, android.widget.GridLayout.LayoutParams().apply { width = 0; height = dp(52); columnSpec = android.widget.GridLayout.spec(android.widget.GridLayout.UNDEFINED, 1f) })
-        d = dialog("Icon", androidx.core.widget.NestedScrollView(this).apply { addView(grid) }).setNegativeButton("Cancel", null).show()
     }
 
     // region Value pickers
@@ -272,12 +260,12 @@ class EditorActivity : Screen() {
                 val url = if ("://" in s) s else "https://$s"
                 if (!Rules.valid(Action(Act.OPEN_URL, url))) "Enter a web address" else { done(url, url.substringAfter("://")); null }
             }
-            Input.APP -> apps(title, done)
+            Input.APP -> appPicker.launch(Intent(this, AppPickerActivity::class.java))
             Input.WIFI -> ask(title, value.ifBlank { Live.wifiName.orEmpty() }, "Network name, exactly as shown in Wi-Fi settings", InputType.TYPE_CLASS_TEXT) { s -> if (s.isBlank()) "Enter a network name" else { done(s, ""); null } }
             Input.BLUETOOTH -> bluetooth(title, done)
-            Input.PLACE -> place(value, done)
+            Input.PLACE -> choosePlace(value, done)
             Input.NFC -> nfc(done)
-            Input.SHORTCUT -> shortcuts(title, done)
+            Input.SHORTCUT -> shortcuts(title)
         }
     }
 
@@ -309,30 +297,6 @@ class EditorActivity : Screen() {
     }
     private fun column(vararg v: View) = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; v.forEach { addView(it, LinearLayout.LayoutParams(-1, -2).apply { bottomMargin = dp(12) }) } }
 
-    private fun apps(title: String, done: (String, String) -> Unit) {
-        Thread {
-            val list = packageManager.queryIntentActivities(Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_LAUNCHER), 0)
-                .map { it.activityInfo.packageName to it.loadLabel(packageManager).toString() }.distinctBy { it.first }.filter { it.first != packageName }.sortedBy { it.second.lowercase() }
-            runOnUiThread { if (!isFinishing) search(title, list, done) }
-        }.start()
-    }
-
-    private fun search(title: String, all: List<Pair<String, String>>, done: (String, String) -> Unit) {
-        val shown = all.toMutableList()
-        val adapter = android.widget.ArrayAdapter(this, android.R.layout.simple_list_item_1, shown.map { it.second }.toMutableList())
-        val list = android.widget.ListView(this).apply { this.adapter = adapter; divider = null }
-        val field = EditText(this).apply {
-            hint = "Search"; inputType = InputType.TYPE_CLASS_TEXT
-            doAfterTextChanged { q ->
-                shown.clear(); shown += all.filter { it.second.contains(q.toString().trim(), true) }
-                adapter.clear(); adapter.addAll(shown.map { it.second })
-            }
-        }
-        val box = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; addView(field, LinearLayout.LayoutParams(-1, -2)); addView(list, LinearLayout.LayoutParams(-1, dp(360))) }
-        val d = dialog(title, box).setNegativeButton("Cancel", null).show()
-        list.setOnItemClickListener { _, _, i, _ -> d.dismiss(); done(shown[i].first, shown[i].second) }
-    }
-
     @SuppressLint("MissingPermission")
     private fun bluetooth(title: String, done: (String, String) -> Unit) {
         if (!Needs.granted(this, Need.BLUETOOTH)) { toast("Allow Nearby devices, then choose again"); return Needs.request(this, Need.BLUETOOTH) }
@@ -341,7 +305,7 @@ class EditorActivity : Screen() {
         else choose(title, devices.map { it.second }) { done(devices[it].first, devices[it].second) }
     }
 
-    private fun place(value: String, done: (String, String) -> Unit) {
+    private fun choosePlace(value: String, done: (String, String) -> Unit) {
         val old = Rules.place(value)
         fun field(hint: String, text: String, type: Int) = EditText(this).apply { this.hint = hint; setText(text); inputType = type }
         val decimal = InputType.TYPE_CLASS_NUMBER or InputType.TYPE_NUMBER_FLAG_DECIMAL or InputType.TYPE_NUMBER_FLAG_SIGNED
@@ -406,16 +370,20 @@ class EditorActivity : Screen() {
         } else NdefFormatable.get(tag)?.use { it.connect(); it.format(message); null } ?: if (NdefFormatable.get(tag) == null) "This tag isn't supported" else null
     }.getOrElse { "Couldn't write to the tag. Hold it still and try again" }
 
-    private fun shortcuts(title: String, done: (String, String) -> Unit) {
+    private fun shortcuts(title: String) {
         val found = packageManager.queryIntentActivities(Intent(Intent.ACTION_CREATE_SHORTCUT), 0).filter { it.activityInfo.exported }.sortedBy { it.loadLabel(packageManager).toString().lowercase() }
         if (found.isEmpty()) return toast("None of your apps offer shortcuts")
         choose(title, found.map { it.loadLabel(packageManager).toString() }) { i ->
-            shortcut = done
             runCatching { shortcutPicker.launch(Intent(Intent.ACTION_CREATE_SHORTCUT).setComponent(ComponentName(found[i].activityInfo.packageName, found[i].activityInfo.name))) }
                 .onFailure { toast("Couldn't open this shortcut") }
         }
     }
     // endregion
 
-    companion object { const val ROUTINE = "routine" }
+    companion object {
+        const val ROUTINE = "routine"
+        /** Set when [ROUTINE] is a draft being picked up again. */
+        const val DRAFT = "is_draft"
+        private const val APPS = "apps"
+    }
 }

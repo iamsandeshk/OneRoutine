@@ -3,14 +3,13 @@ package app.oneroutine.ui
 import android.content.Intent
 import android.content.pm.ShortcutInfo
 import android.content.pm.ShortcutManager
-import android.graphics.drawable.GradientDrawable
 import android.graphics.drawable.Icon
 import android.os.Bundle
 import android.text.format.DateUtils
 import android.view.MenuItem
+import android.view.ViewGroup
 import androidx.activity.addCallback
 import androidx.appcompat.widget.SearchView
-import androidx.core.graphics.ColorUtils
 import app.oneroutine.R
 import app.oneroutine.core.*
 import app.oneroutine.device.Hub
@@ -29,6 +28,9 @@ class MainActivity : Screen() {
     private lateinit var add: FloatingActionButton
     private lateinit var search: MenuItem
     private lateinit var view: MenuItem
+    // What is on screen, so that a change such as flipping a switch updates rows in place instead of rebuilding the page.
+    private var shown: List<Any> = emptyList()
+    private var rows = emptyList<ViewGroup>()
     private val redraw: () -> Unit = { draw() }
 
     override fun onCreate(b: Bundle?) {
@@ -38,16 +40,14 @@ class MainActivity : Screen() {
         view = toolbar.menu.findItem(R.id.view)
         toolbar.setOnMenuItemClickListener {
             when (it.itemId) {
-                R.id.view -> { store.grid = !store.grid; draw() }
+                R.id.view -> { store.grid = !store.grid; draw(); content.enter() }
                 R.id.settings -> startActivity(Intent(this, SettingsActivity::class.java))
                 else -> return@setOnMenuItemClickListener false
             }
             true
         }
         layoutInflater.inflate(R.layout.tabs, bottom)
-        // Cards fade out behind the floating tab instead of being cut off by it.
-        val page = getColor(R.color.page)
-        bottom.background = GradientDrawable(GradientDrawable.Orientation.BOTTOM_TOP, intArrayOf(page, ColorUtils.setAlphaComponent(page, 200), ColorUtils.setAlphaComponent(page, 0)))
+        fadeBottom()
         add = findViewById(R.id.add)
         add.setOnClickListener { edit(if (tab == RULES) Routine.rule() else Routine()) }
         tabs = findViewById(R.id.tabs)
@@ -59,7 +59,7 @@ class MainActivity : Screen() {
         bottom.addOnLayoutChangeListener { _, _, _, _, _, _, _, _, _ -> makeRoom() }
         val back = onBackPressedDispatcher.addCallback(this, tab != 0) { tabs.getTabAt(0)?.select() }
         tabs.addOnTabSelectedListener(object : TabLayout.OnTabSelectedListener {
-            override fun onTabSelected(t: TabLayout.Tab) { tab = t.position; back.isEnabled = tab != 0; search.collapseActionView(); draw(); toTop() }
+            override fun onTabSelected(t: TabLayout.Tab) { tab = t.position; back.isEnabled = tab != 0; search.collapseActionView(); draw(); toTop(); content.enter() }
             override fun onTabUnselected(t: TabLayout.Tab) = Unit
             override fun onTabReselected(t: TabLayout.Tab) = toTop()
         })
@@ -102,7 +102,11 @@ class MainActivity : Screen() {
     override fun onStart() { super.onStart(); Hub.listeners += redraw; draw(); Hub.send(this) }
     override fun onStop() { Hub.listeners -= redraw; super.onStop() }
 
-    private fun edit(r: Routine) = startActivity(Intent(this, EditorActivity::class.java).putExtra(EditorActivity.ROUTINE, Codec.encodeRoutines(listOf(r))))
+    /** Opens the editor, picking up unsaved changes to the same routine if there are any. */
+    private fun edit(r: Routine) {
+        val draft = store.drafts().find { it.routine.id == r.id }?.routine
+        startActivity(Intent(this, EditorActivity::class.java).putExtra(EditorActivity.ROUTINE, Codec.encodeRoutines(listOf(draft ?: r))).putExtra(EditorActivity.DRAFT, draft != null))
+    }
 
     private fun draw() {
         title(listOf("My routines", "Rules", "Discover")[tab])
@@ -112,8 +116,14 @@ class MainActivity : Screen() {
         add.contentDescription = if (tab == RULES) "Add rule" else getString(R.string.add_routine)
         if (tab != DISCOVER) add.show() else add.hide()
         makeRoom()
+        val items = if (tab == DISCOVER) emptyList() else saved(rules = tab == RULES)
+        val drafts = if (tab == DISCOVER) emptyList() else store.drafts().filter { it.routine.rule == (tab == RULES) && matches(it.routine) }
+        val next = listOf(tab, query, store.grid, store.automatic, items.map { it.first }, drafts)
+        if (next == shown && tab != DISCOVER && rows.size == items.size) return items.forEachIndexed { i, (_, item) -> bind(rows[i], item) }
+        shown = next
+        rows = emptyList()
         content.removeAllViews()
-        if (tab != DISCOVER) saved(rules = tab == RULES) else discover()
+        if (tab == DISCOVER) discover() else { drawDrafts(drafts); drawSaved(items.map { it.second }, tab == RULES) }
         if (content.childCount == 0) note("Nothing matches \"$query\"")
     }
 
@@ -123,27 +133,48 @@ class MainActivity : Screen() {
         return query.split(' ').all { text.contains(it, ignoreCase = true) }
     }
 
-    private fun saved(rules: Boolean) {
-        val all = store.routines.filter { it.rule == rules }
-        val active = store.state.frames
+    private fun drawDrafts(drafts: List<Draft>) {
+        if (drafts.isEmpty()) return
+        caption("Drafts")
+        card {
+            for (d in drafts) {
+                val r = d.routine
+                val hours = ((d.expires - System.currentTimeMillis() + 3_599_999) / 3_600_000).coerceAtLeast(1)
+                row(r.name.ifBlank { if (r.conditions.isEmpty()) "Untitled" else Rules.suggestName(r) }, "Not saved. Deleted in $hours hour${if (hours == 1L) "" else "s"}", R.drawable.ic_pick_pencil,
+                    onRemove = {
+                        dialog("Delete this draft?").setNegativeButton("Cancel", null).setPositiveButton("Delete") { _, _ -> store.dropDraft(r.id); draw() }.show()
+                    }) { edit(r) }
+            }
+        }
+    }
+
+    private fun drawSaved(items: List<Item>, rules: Boolean) {
         if (!store.automatic && query.isEmpty()) card {
             row(Item(if (rules) "Rules are paused" else "Routines are paused", "Nothing starts by itself until you turn this on", R.drawable.ic_power, checked = false, onCheck = { Hub.send(this@MainActivity, edit = { automatic = true }) }))
         }
-        if (all.isEmpty()) {
-            card {
+        if (store.routines.none { it.rule == rules }) {
+            if (query.isEmpty()) card {
                 if (rules) row("Add your first rule", "Choose an app and the settings to use while it's open", R.drawable.ic_add) { edit(Routine.rule()) }
                 else row("Add your first routine", "Choose when it starts and what your phone does", R.drawable.ic_add) { edit(Routine()) }
                 row("Browse ideas", if (rules) "Start from a ready-made rule" else "Start from a ready-made routine", R.drawable.ic_compass) { tabs.getTabAt(DISCOVER)?.select() }
             }
             return
         }
-        val items = all.filter(::matches).map { r ->
+        if (items.isEmpty()) return
+        if (store.drafts().any { it.routine.rule == rules }) caption(if (rules) "Rules" else "Routines")
+        rows = if (store.grid) grid(items) else mutableListOf<ViewGroup>().also { all -> card { items.forEach { all += row(it) } } }
+    }
+
+    /** The saved routines or rules that match the search, by id. */
+    private fun saved(rules: Boolean): List<Pair<String, Item>> {
+        val active = store.state.frames
+        return store.routines.filter { it.rule == rules && matches(it) }.map { r ->
             val frame = active[r.id]
             val missing = if (r.enabled) Needs.missing(this, r) else emptyList()
-            Item(r.name, if (rules) Rules.effects(r) else Rules.summary(r), icon(r.icon), active = frame != null,
+            r.id to Item(r.name, if (rules) Rules.effects(r) else Rules.summary(r), icon(r.icon), active = frame != null,
                 // A rule named after its app doesn't need to repeat it.
                 detail = if (!rules) Rules.effects(r) else r.conditions.joinToString { it.label.ifBlank { it.value } }.takeIf { it != r.name }.orEmpty(),
-                image = r.conditions.singleOrNull()?.takeIf { rules }?.let { appIcon(it.value) },
+                image = ownIcon(r),
                 status = listOfNotNull(
                     if (frame == null) null else if (frame.until in 1 until Long.MAX_VALUE) "On until ${DateUtils.formatDateTime(this, frame.until, DateUtils.FORMAT_SHOW_TIME)}" else "On now",
                     if (missing.isEmpty()) null else "Permission needed"
@@ -153,9 +184,10 @@ class MainActivity : Screen() {
                 onCheck = { on -> Hub.send(this, edit = { routines = routines.map { if (it.id == r.id) it.copy(enabled = on) else it } }) },
                 onLong = { menu(r, frame != null) }, onClick = { menu(r, frame != null) })
         }
-        if (items.isEmpty()) return
-        if (store.grid) grid(items) else card { items.forEach(::row) }
     }
+
+    /** A rule for one app shows that app's icon unless another was chosen. */
+    private fun ownIcon(r: Routine) = r.conditions.singleOrNull()?.takeIf { r.rule && r.icon == "apps" }?.let { appIcon(it.value) }
 
     private fun menu(r: Routine, active: Boolean) {
         val items = listOfNotNull<Pair<String, () -> Unit>>(
@@ -175,7 +207,7 @@ class MainActivity : Screen() {
 
     private fun delete(r: Routine) {
         dialog("Delete ${r.name}?").setMessage("If it's on now, your settings will be put back.").setNegativeButton("Cancel", null)
-            .setPositiveButton("Delete") { _, _ -> Hub.send(this, edit = { routines = routines.filterNot { it.id == r.id }; if (quick == r.id) quick = "" }) }.show()
+            .setPositiveButton("Delete") { _, _ -> Hub.send(this, edit = { routines = routines.filterNot { it.id == r.id }; if (quick == r.id) quick = ""; dropDraft(r.id) }) }.show()
     }
 
     private fun pin(r: Routine) {
@@ -191,9 +223,7 @@ class MainActivity : Screen() {
             if (items.isEmpty()) continue
             caption(group)
             card {
-                for (r in items) row(r.name, Rules.summary(r).replace(": tap to set up", ""), icon(r.icon), detail = Rules.effects(r)) {
-                    edit(r.copy(id = UUID.randomUUID().toString()))
-                }
+                for (r in items) row(Item(r.name, Rules.summary(r).replace(": tap to set up", ""), icon(r.icon), detail = Rules.effects(r), image = ownIcon(r), onClick = { edit(r.copy(id = UUID.randomUUID().toString())) }))
             }
         }
     }
