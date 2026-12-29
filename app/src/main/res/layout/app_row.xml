@@ -1,0 +1,11 @@
+<FrameLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    android:layout_width="match_parent" android:layout_height="wrap_content" android:foreground="?attr/selectableItemBackground">
+    <LinearLayout android:layout_width="match_parent" android:layout_height="wrap_content" android:gravity="center_vertical" android:minHeight="64dp"
+        android:paddingHorizontal="20dp" android:paddingVertical="10dp">
+        <ImageView android:id="@+id/icon" android:layout_width="40dp" android:layout_height="40dp" android:layout_marginEnd="16dp" android:importantForAccessibility="no" />
+        <TextView android:id="@id/row_title" android:layout_width="0dp" android:layout_height="wrap_content" android:layout_weight="1" android:ellipsize="end" android:maxLines="2"
+            android:textAppearance="?attr/textAppearanceListItem" android:textColor="?android:attr/textColorPrimary" android:textSize="17sp" />
+        <CheckBox android:id="@+id/box" android:layout_width="wrap_content" android:layout_height="wrap_content" android:layout_marginStart="12dp" android:clickable="false" android:focusable="false" android:saveEnabled="false" />
+    </LinearLayout>
+    <View android:id="@+id/line" android:layout_width="match_parent" android:layout_height="0.5dp" android:layout_gravity="bottom" android:layout_marginStart="76dp" android:layout_marginEnd="20dp" android:background="?attr/listDividerColor" />
+</FrameLayout>

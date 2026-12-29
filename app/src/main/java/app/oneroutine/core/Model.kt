@@ -149,6 +149,12 @@ data class Routine(
 /** An app coming to the front, or leaving it when [app] is null or [front] is false. */
 data class AppEvent(val at: Long, val app: String?, val front: Boolean)
 
+/** Changes that were left without saving. [at] is when they were last edited. */
+data class Draft(val routine: Routine, val at: Long) {
+    val expires get() = at + LIFETIME
+    companion object { const val LIFETIME = 48 * 3_600_000L }
+}
+
 data class Place(val lat: Double, val lng: Double, val radius: Int)
 
 /** A snapshot of the phone. Null means the value could not be read. */

@@ -7,8 +7,8 @@ android {
         applicationId = "app.oneroutine"
         minSdk = 29
         targetSdk = 37
-        versionCode = 3
-        versionName = "1.2.0"
+        versionCode = 5
+        versionName = "1.4.0"
     }
     buildFeatures { buildConfig = true }
     // The SESL libraries are built for Java 24.

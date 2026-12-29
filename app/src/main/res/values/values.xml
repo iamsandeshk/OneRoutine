@@ -3,6 +3,8 @@
     <string name="settings">Settings</string>
     <string name="search">Search</string>
     <string name="view">Grid view</string>
+    <string name="save">Save</string>
+    <string name="done">Done</string>
     <string name="add_routine">Add routine</string>
     <color name="launcher">#3E72F0</color>
     <!-- One UI puts white cards on a grey page. -->
@@ -12,6 +14,7 @@
     <color name="tabs_solid">#FFFFFFFF</color>
     <color name="tabs_edge">#0D000000</color>
     <color name="tile">#0F000000</color>
+    <color name="add">#0FA35C</color>
     <color name="active">#1F3E72F0</color>
     <!--
         "sec" is Samsung's own system font, One UI Sans on current versions. SESL's defaults ask for older names.

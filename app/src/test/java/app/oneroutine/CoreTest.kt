@@ -194,7 +194,7 @@ class CoreTest {
         assertNotNull(Rules.problem(rule.copy(limit = 0))); assertNotNull(Rules.problem(rule.copy(conditions = emptyList())))
         assertNotNull(Rules.problem(rule.copy(conditions = listOf(Condition(Kind.CHARGING)))))
         assertEquals(rule, Codec.routines(Codec.encodeRoutines(listOf(rule))).single())
-        assertEquals("One", Rules.ruleName(rule)); assertEquals("15 minutes a day", Rules.effects(rule))
+        assertEquals("One", Rules.suggestName(rule)); assertEquals("15 minutes a day", Rules.effects(rule))
     }
 
     @Test fun usageAddsUpTimeInFront() {

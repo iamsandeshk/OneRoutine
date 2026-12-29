@@ -166,6 +166,11 @@ object Rules {
     fun problem(r: Routine): String? = when {
         r.name.isBlank() -> "Give your routine a name"
         r.name.length > 60 -> "Use a shorter name"
+        else -> contentProblem(r)
+    }
+
+    /** Like [problem], for a routine that may not have its name yet. */
+    fun contentProblem(r: Routine): String? = when {
         r.rule && r.conditions.isEmpty() -> "Choose an app"
         r.rule && (r.matchAll || r.conditions.any { it.kind != Kind.APP || it.not }) -> "A rule can only be about apps"
         r.limit !in 0..1440 || (r.limit > 0 && !r.rule) -> "Choose a time of 24 hours or less"
@@ -240,8 +245,9 @@ object Rules {
         }
     }
 
-    /** What a rule is called when it hasn't been given a name. */
-    fun ruleName(r: Routine): String {
+    /** A name to start from: a rule's apps, or what starts a routine. */
+    fun suggestName(r: Routine): String {
+        if (!r.rule) return if (r.conditions.isEmpty()) "My routine" else summary(r).take(60).trim()
         val apps = r.conditions.map { it.label.ifBlank { it.value } }
         return (if (apps.size > 2) "${apps[0]} and ${apps.size - 1} more" else apps.joinToString(" and ")).take(60)
     }

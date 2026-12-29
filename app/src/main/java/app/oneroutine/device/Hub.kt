@@ -36,6 +36,7 @@ object Hub {
             val error = runCatching {
                 val store = Store(app)
                 edit?.invoke(store)
+                store.purgeDrafts()
                 val engine = Engine(store, Device(app, store))
                 val reading = engine.handle(signal)
                 problem = engine.problems.firstOrNull()

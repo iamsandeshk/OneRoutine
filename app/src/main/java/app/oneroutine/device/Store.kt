@@ -31,4 +31,21 @@ class Store(c: Context) : Repo {
     var theme: Int get() = p.getInt("theme", 0); set(v) = save { putInt("theme", v) }
     /** Show routines as tiles instead of a list. */
     var grid: Boolean get() = p.getBoolean("grid", false); set(v) = save { putBoolean("grid", v) }
+
+    /** Unsaved work, newest first. Anything older than 48 hours is ignored here and deleted by [purgeDrafts]. */
+    fun drafts(now: Long = System.currentTimeMillis()): List<Draft> = Codec.drafts(text("drafts", "[]")).filter { it.expires > now }
+    private fun saveDrafts(d: List<Draft>) = save { putString("drafts", Codec.encodeDrafts(d)) }
+
+    fun keepDraft(r: Routine, now: Long = System.currentTimeMillis()): Unit = synchronized(LOCK) {
+        val all = drafts(now)
+        // Just looking at a draft doesn't restart its 48 hours.
+        if (all.none { it.routine == r }) saveDrafts((listOf(Draft(r, now)) + all.filterNot { it.routine.id == r.id }).take(30))
+    }
+    fun dropDraft(id: String): Unit = synchronized(LOCK) { val all = drafts(); if (all.any { it.routine.id == id }) saveDrafts(all.filterNot { it.routine.id == id }) }
+    fun purgeDrafts(now: Long = System.currentTimeMillis()): Unit = synchronized(LOCK) {
+        val kept = drafts(now); if (Codec.drafts(text("drafts", "[]")).size != kept.size) saveDrafts(kept)
+    }
+
+    // Screens and the engine's thread can both change drafts.
+    private companion object { val LOCK = Any() }
 }

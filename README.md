@@ -29,6 +29,8 @@ actions, a once-a-day limit and a waiting time, and can be started from the app,
 **Rules** are for apps: pick one or more, and the settings to use while any of them is open. Your own settings come back when you
 open something else. A rule can also have a daily time limit, after which the app is closed for the rest of the day.
 
+Leaving a routine or rule without saving keeps it as a draft for 48 hours.
+
 ## Limits set by Android
 
 - Rules need "Usage access" to see which app is open, and notice a change within about two seconds. Daily limits need "Appear on top"
@@ -62,3 +64,5 @@ Every pull request also builds an APK, attached to the workflow run as `OneRouti
 - `device` reads and changes the phone. `Hub` is the only way in; `Monitor` watches for changes.
 - `ui` is the screens, built from SESL widgets. The bottom tab is SESL 9's floating main tab.
 - Text uses Samsung's system font (One UI Sans) on Samsung phones. It isn't licensed for bundling, so other phones use their own system font.
+
+Some icons are from [Lucide](https://lucide.dev) under the ISC licence, included in the app at `assets/licenses/lucide.txt`.

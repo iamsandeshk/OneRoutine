@@ -48,6 +48,8 @@
         </activity>
         <activity android:name=".ui.EditorActivity" android:exported="false" android:windowSoftInputMode="adjustResize" />
         <activity android:name=".ui.CatalogActivity" android:exported="false" />
+        <activity android:name=".ui.AppPickerActivity" android:exported="false" />
+        <activity android:name=".ui.NameActivity" android:exported="false" android:windowSoftInputMode="stateHidden|adjustResize" />
         <activity android:name=".ui.SettingsActivity" android:exported="false" />
         <activity android:name=".device.RunActivity" android:exported="false" android:excludeFromRecents="true" android:taskAffinity="" android:theme="@style/Theme.OneRoutine.Invisible" />
         <activity android:name=".device.NfcActivity" android:exported="true" android:excludeFromRecents="true" android:taskAffinity="" android:theme="@style/Theme.OneRoutine.Invisible">

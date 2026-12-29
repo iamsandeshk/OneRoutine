@@ -104,6 +104,80 @@ class ScreensTest {
     @Test fun ruleEditor() {
         val i = Intent(context, EditorActivity::class.java).putExtra(EditorActivity.ROUTINE, Codec.encodeRoutines(listOf(Store(context).routines.first { it.name == "Instagram" })))
         open(EditorActivity::class.java, "rule-editor", i) { assertTrue("15 minutes a day" in texts(it.findViewById(R.id.content))) }
+        assertTrue("looking is not a change", Store(context).drafts().isEmpty())
+    }
+    @Test fun leavingUnsavedKeepsADraft() {
+        val new = Routine.rule(apps = listOf("com.example.one" to "Reader"), actions = listOf(Action(Act.BRIGHTNESS, "25")))
+        val i = Intent(context, EditorActivity::class.java).putExtra(EditorActivity.ROUTINE, Codec.encodeRoutines(listOf(new))).putExtra(EditorActivity.DRAFT, true)
+        Robolectric.buildActivity(EditorActivity::class.java, i).setup().get().onBackPressedDispatcher.onBackPressed()
+        Robolectric.buildActivity(EditorActivity::class.java, i).setup().pause()
+        assertEquals(new, Store(context).drafts().single().routine)
+        open(MainActivity::class.java, "drafts") { a ->
+            a.findViewById<TabLayout>(R.id.tabs).getTabAt(1)!!.select()
+            assertTrue("Reader" in texts(a.findViewById(R.id.content))); assertTrue("Not saved. Deleted in 48 hours" in texts(a.findViewById(R.id.content)))
+        }
+    }
+    @Test fun savingAsksForNameAndIconThenStores() {
+        val r = Routine(conditions = listOf(Condition(Kind.CHARGING)), actions = listOf(Action(Act.VIBRATE)))
+        Store(context).keepDraft(r)
+        val e = Robolectric.buildActivity(EditorActivity::class.java, Intent(context, EditorActivity::class.java).putExtra(EditorActivity.ROUTINE, Codec.encodeRoutines(listOf(r))).putExtra(EditorActivity.DRAFT, true)).setup().get()
+        e.findViewById<android.view.View>(R.id.save).performClick()
+        val next = shadowOf(e).nextStartedActivity
+        assertEquals(NameActivity::class.java.name, next.component!!.className)
+        val n = Robolectric.buildActivity(NameActivity::class.java, next).setup().get()
+        n.findViewById<TextView>(R.id.name).text = "Plugged in"
+        n.findViewById<android.view.View>(R.id.save).performClick()
+        repeat(50) { if (Store(context).routines.none { it.id == r.id }) { Thread.sleep(50); shadowOf(Looper.getMainLooper()).idle() } }
+        val saved = Store(context).routines.single { it.id == r.id }
+        assertEquals("Plugged in", saved.name); assertEquals(Kind.CHARGING.icon, saved.icon)
+        assertTrue(Store(context).drafts().isEmpty())
+    }
+    @Test fun smallTitlesStayVisible() {
+        val r = Intent(context, EditorActivity::class.java).putExtra(EditorActivity.ROUTINE, Codec.encodeRoutines(listOf(Routine())))
+        open(EditorActivity::class.java, "new-routine", r) { a ->
+            assertTrue("Create routine" in texts(a.findViewById(R.id.toolbar)))
+            assertNull(a.findViewById<Toolbar>(R.id.toolbar).navigationIcon)
+            assertFalse("nothing to save yet", a.findViewById<View>(R.id.save).isEnabled)
+        }
+        open(CatalogActivity::class.java, "conditions-after-search") { a ->
+            val search = a.findViewById<Toolbar>(R.id.toolbar).menu.findItem(R.id.search)
+            search.expandActionView(); shadowOf(Looper.getMainLooper()).idleFor(1, TimeUnit.SECONDS); search.collapseActionView()
+            shadowOf(Looper.getMainLooper()).idleFor(1, TimeUnit.SECONDS)
+            assertTrue("Add condition" in texts(a.findViewById(R.id.toolbar)))
+        }
+    }
+    @Test fun draftsExpireAfter48Hours() {
+        val s = Store(context); val hour = 3_600_000L; val r = Routine(name = "D")
+        s.keepDraft(r, 0); s.keepDraft(r, 40 * hour)
+        assertEquals("opening it again must not extend it", 1, s.drafts(47 * hour).size); assertTrue(s.drafts(48 * hour).isEmpty())
+        s.purgeDrafts(48 * hour); assertTrue("deleted, not just hidden", s.drafts(0).isEmpty())
+        s.keepDraft(r); s.dropDraft(r.id); assertTrue(s.drafts().isEmpty())
+    }
+    @Test fun nameAndIcon() {
+        val r = Routine(conditions = listOf(Condition(Kind.CHARGING)), actions = listOf(Action(Act.VIBRATE)))
+        val i = Intent(context, NameActivity::class.java).putExtra(NameActivity.ROUTINE, Codec.encodeRoutines(listOf(r)))
+        open(NameActivity::class.java, "name", i) { a ->
+            assertEquals("Charging", a.findViewById<TextView>(R.id.name).text.toString())
+            assertTrue(IconGroups.sumOf { it.second.size } >= 50)
+        }
+    }
+    @Test @Config(qualifiers = "+night") fun newRule() = open(EditorActivity::class.java, "new-rule-dark", Intent(context, EditorActivity::class.java).putExtra(EditorActivity.ROUTINE, Codec.encodeRoutines(listOf(Routine.rule()))))
+    @Test @Config(qualifiers = "+night") fun newRoutine() = open(EditorActivity::class.java, "new-routine-dark", Intent(context, EditorActivity::class.java).putExtra(EditorActivity.ROUTINE, Codec.encodeRoutines(listOf(Routine()))))
+    @Test fun appPicker() {
+        val pm = shadowOf(context.packageManager)
+        for ((n, id) in listOf("Maps" to R.drawable.ic_place, "Camera" to R.drawable.ic_camera, "YouTube" to R.drawable.ic_movie, "Books" to R.drawable.ic_book)) {
+            val c = android.content.ComponentName("com.example.${n.lowercase()}", "Main")
+            pm.addOrUpdateActivity(android.content.pm.ActivityInfo().apply { packageName = c.packageName; name = c.className; nonLocalizedLabel = n })
+            pm.addIntentFilterForActivity(c, android.content.IntentFilter(Intent.ACTION_MAIN).apply { addCategory(Intent.CATEGORY_LAUNCHER) })
+            pm.setApplicationIcon(c.packageName, context.getDrawable(id)!!)
+        }
+        val i = Intent(context, AppPickerActivity::class.java).putStringArrayListExtra(AppPickerActivity.SELECTED, arrayListOf("com.example.maps", "gone.app")).putStringArrayListExtra(AppPickerActivity.LABELS, arrayListOf("Maps", "Old app"))
+        open(AppPickerActivity::class.java, "apps", i) { a ->
+            Thread.sleep(500); shadowOf(Looper.getMainLooper()).idleFor(1, TimeUnit.SECONDS)
+            Thread.sleep(300); shadowOf(Looper.getMainLooper()).idle()
+            val shown = texts(a.findViewById(R.id.root))
+            assertTrue("$shown", "2 selected" in shown && "Old app" in shown && "Books" in shown)
+        }
     }
     @Test @Config(qualifiers = "+night") fun dark() = open(MainActivity::class.java, "routines-dark")
     @Test fun editor() {

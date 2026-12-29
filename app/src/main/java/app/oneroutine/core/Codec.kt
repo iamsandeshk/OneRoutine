@@ -39,6 +39,9 @@ object Codec {
     fun encodeRoutines(items: List<Routine>) = array(items, ::encode).toString()
     fun routines(s: String): List<Routine> = list(JSONArray(s), ::routine)
 
+    fun encodeDrafts(items: List<Draft>) = array(items) { encode(it.routine).put("draftAt", it.at) }.toString()
+    fun drafts(s: String): List<Draft> = list(JSONArray(s)) { Draft(routine(it), it.getLong("draftAt")) }
+
     fun export(items: List<Routine>): String =
         JSONObject().put("format", "oneroutine").put("version", 1).put("routines", array(items, ::encode)).toString(2)
 
